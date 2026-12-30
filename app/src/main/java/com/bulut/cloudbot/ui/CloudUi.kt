@@ -1,0 +1,148 @@
+package com.bulut.cloudbot.ui
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.view.Gravity
+import android.view.View
+import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.bulut.cloudbot.R
+
+/** The only programmatic View styling and component factory. No application state or engine. */
+class CloudUi(private val ctx: Context, val dark: Boolean) {
+    val palette = if (dark) CloudTokens.dark else CloudTokens.light
+    fun dp(value: Int): Int = (value * ctx.resources.displayMetrics.density + .5f).toInt()
+    private fun shape(color: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (border) setStroke(dp(CloudTokens.stroke), palette.border)
+    }
+    private fun interactive(color: Int, radius: Int, border: Boolean = false) =
+        RippleDrawable(ColorStateList.valueOf(palette.ripple), shape(color, radius, border), shape(-1, radius))
+    fun column() = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    fun row() = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    fun text(value: String, style: CloudTextStyle = CloudTextStyle.BODY) = TextView(ctx).apply {
+        text = value; textSize = style.sp
+        setTextColor(if (style.muted) palette.muted else palette.text)
+        if (style.bold) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    fun icon(resource: Int, tint: Int = palette.text) = ImageView(ctx).apply {
+        setImageResource(resource); setColorFilter(tint); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LinearLayout.LayoutParams(dp(CloudTokens.icon), dp(CloudTokens.icon))
+    }
+    fun button(label: String, kind: CloudKind = CloudKind.PRIMARY, size: CloudSize = CloudSize.NORMAL, action: () -> Unit) =
+        Button(ctx).apply {
+            text = label; textSize = 15f; isAllCaps = false; setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            val (bg, fg) = when(kind) {
+                CloudKind.PRIMARY -> palette.primary to palette.onPrimary
+                CloudKind.SECONDARY -> palette.surfaceAlt to palette.text
+                CloudKind.DANGER -> palette.danger to palette.onDanger
+            }
+            background = interactive(bg, CloudTokens.radiusButton, kind == CloudKind.SECONDARY)
+            setTextColor(fg); minimumHeight = dp(size.height); minHeight = dp(size.height)
+            setPadding(dp(12), dp(8), dp(12), dp(8)); stateListAnimator = null
+            setOnClickListener { action() }
+        }
+    fun card() = column().apply {
+        background = shape(palette.surface, CloudTokens.radiusCard, true)
+        val pad = dp(CloudTokens.cardPadding); setPadding(pad,pad,pad,pad)
+    }
+    fun chip(label: String) = text(label, CloudTextStyle.CAPTION).apply {
+        background = shape(palette.surfaceAlt, CloudTokens.radiusChip)
+        setPadding(dp(10),dp(6),dp(10),dp(6))
+    }
+    fun input(hintValue: String) = EditText(ctx).apply {
+        hint = hintValue; textSize = CloudTextStyle.BODY.sp
+        setTextColor(palette.text); setHintTextColor(palette.muted)
+        background = shape(palette.surface, CloudTokens.radiusButton, true)
+        minHeight = dp(CloudSize.NORMAL.height); setPadding(dp(12),dp(8),dp(12),dp(8))
+    }
+    fun divider() = View(ctx).apply { setBackgroundColor(palette.border); layoutParams = LinearLayout.LayoutParams(-1,dp(1)) }
+    fun add(parent: LinearLayout, child: View, gap: Int = CloudTokens.spacing) {
+        parent.addView(child, LinearLayout.LayoutParams(-1,-2).apply { topMargin = if (parent.childCount == 0) 0 else dp(gap) })
+    }
+    fun setting(label: String, value: String, glyph: Int, action: () -> Unit): LinearLayout = row().apply {
+        background = interactive(palette.surface, CloudTokens.radiusButton)
+        minimumHeight = dp(56); setPadding(dp(8),dp(12),dp(8),dp(12))
+        addView(icon(glyph), LinearLayout.LayoutParams(dp(24),dp(24)))
+        addView(text(label), LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(12) })
+        addView(text(value, CloudTextStyle.CAPTION)); isFocusable = true; setOnClickListener { action() }
+    }
+    private fun nav(label: String, glyph: Int, selected: Boolean, action: () -> Unit) = column().apply {
+        gravity = Gravity.CENTER; minimumHeight = dp(56)
+        background = interactive(if (selected) palette.surfaceAlt else palette.surface, CloudTokens.radiusButton)
+        val tint = if (selected) palette.text else palette.muted
+        addView(icon(glyph,tint)); addView(text(label,CloudTextStyle.CAPTION))
+        isSelected = selected; isFocusable = true; contentDescription = label; setOnClickListener { action() }
+    }
+    data class Shell(val root: LinearLayout, val body: LinearLayout)
+    fun shell(isSettings: Boolean, home: () -> Unit, settings: () -> Unit): Shell {
+        val root = column().apply { setBackgroundColor(palette.background) }
+        val header = row().apply {
+            setPadding(dp(20),dp(12),dp(20),dp(12))
+            addView(ImageView(ctx).apply { setImageResource(R.drawable.cloudbot_logo); contentDescription = null },
+                LinearLayout.LayoutParams(dp(40),dp(40)))
+            addView(text("CloudBot", CloudTextStyle.TITLE), LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(12) })
+        }
+        root.addView(header)
+        val body = column().apply { val p=dp(CloudTokens.screenPadding);setPadding(p,dp(8),p,p) }
+        val scroll = ScrollView(ctx).apply { isFillViewport = true }
+        val centered = FrameLayout(ctx)
+        val contentWidth = dp(minOf(CloudTokens.maxContentWidth, ctx.resources.configuration.screenWidthDp.coerceAtLeast(1)))
+        centered.addView(body,FrameLayout.LayoutParams(contentWidth,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        scroll.addView(centered,FrameLayout.LayoutParams(-1,-2))
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val bar = row().apply {
+            setBackgroundColor(palette.surface); setPadding(dp(12),dp(6),dp(12),dp(6))
+            addView(nav("Ana ekran",R.drawable.ic_home,!isSettings,home),LinearLayout.LayoutParams(0,-2,1f))
+            addView(nav("Ayarlar",R.drawable.ic_settings,isSettings,settings),LinearLayout.LayoutParams(0,-2,1f))
+        }
+        root.addView(bar)
+        return Shell(root,body)
+    }
+    @Suppress("DEPRECATION")
+    fun attach(activity: Activity, shell: Shell) {
+        val window = activity.window
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask,mask)
+            shell.root.setOnApplyWindowInsetsListener { v, i ->
+                val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = i.getInsets(WindowInsets.Type.ime())
+                v.setPadding(bars.left,bars.top,bars.right,maxOf(bars.bottom,ime.bottom)); i
+            }
+        } else {
+            window.statusBarColor = palette.background; window.navigationBarColor = palette.background
+            window.decorView.systemUiVisibility = if (dark) 0 else
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or (if (Build.VERSION.SDK_INT >= 26) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+        }
+        activity.setContentView(shell.root); shell.root.requestApplyInsets()
+    }
+    fun dialog(title: String, details: String, options: List<Pair<String, () -> Unit>>) {
+        val d = Dialog(ctx)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = card()
+        add(panel,text(title,CloudTextStyle.SUBTITLE)); add(panel,text(details))
+        options.forEach { (label, action) -> add(panel,button(label,CloudKind.SECONDARY) { d.dismiss(); action() }) }
+        add(panel,button("Kapat",CloudKind.SECONDARY) { d.dismiss() })
+        val scroller = ScrollView(ctx).apply { addView(panel) }
+        d.setContentView(scroller); d.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        d.show()
+        d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
+    }
+}
