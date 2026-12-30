@@ -5,8 +5,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: cloudbot-release-main
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -23,12 +29,11 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - name: Unit tests, lint and APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CloudBot-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+        run: gradle --no-daemon "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verify and publish APK directly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_apk.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

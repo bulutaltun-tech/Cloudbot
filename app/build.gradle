@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
 }
+def ciBuildNumber = providers.gradleProperty('cloudBotBuildNumber').map { it.toInteger() }.orElse(0).get()
+if (ciBuildNumber < 0 || ciBuildNumber > 2100000000) throw new GradleException('Invalid CloudBot build number')
 android {
     namespace 'com.bulut.cloudbot'
     compileSdk 36
@@ -9,8 +11,8 @@ android {
         applicationId 'com.bulut.cloudbot'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode = Math.max(1, ciBuildNumber)
+        versionName = ciBuildNumber > 0 ? "0.1.${ciBuildNumber}" : '0.1.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
