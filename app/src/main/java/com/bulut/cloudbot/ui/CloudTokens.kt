@@ -41,6 +41,15 @@ object CloudTokens {
         0xFFFFFFFF.toInt(), 0xFF3F5B76.toInt(), 0xFFB42332.toInt(),
         0xFFFFFFFF.toInt(), 0x4498CEFF
     )
+    const val wheatBubble = 56
+    const val wheatPanelWidth = 320
+    const val wheatPanelHeight = 390
+    val wheat = CloudPalette(
+        0xFF11100D.toInt(), 0xFF171510.toInt(), 0xFF282219.toInt(),
+        0xFFFFEAC0.toInt(), 0xFFC7B58F.toInt(), 0xFFE7B653.toInt(),
+        0xFF201609.toInt(), 0xFF68512B.toInt(), 0xFF9E3535.toInt(),
+        0xFFFFFFFF.toInt(), 0x44E7B653
+    )
     fun isDark(mode: ThemeMode, systemDark: Boolean): Boolean = when(mode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false

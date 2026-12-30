@@ -23,8 +23,8 @@ import android.widget.TextView
 import com.bulut.cloudbot.R
 
 /** The only programmatic View styling and component factory. No application state or engine. */
-class CloudUi(private val ctx: Context, val dark: Boolean) {
-    val palette = if (dark) CloudTokens.dark else CloudTokens.light
+class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: CloudPalette? = null) {
+    val palette = paletteOverride ?: if (dark) CloudTokens.dark else CloudTokens.light
     fun dp(value: Int): Int = (value * ctx.resources.displayMetrics.density + .5f).toInt()
     private fun shape(color: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
         setColor(color)
@@ -89,6 +89,48 @@ class CloudUi(private val ctx: Context, val dark: Boolean) {
         addView(icon(glyph,tint)); addView(text(label,CloudTextStyle.CAPTION))
         isSelected = selected; isFocusable = true; contentDescription = label; setOnClickListener { action() }
     }
+    fun floatingWheat(action: () -> Unit) = ImageView(ctx).apply {
+        background = interactive(palette.surface, CloudTokens.wheatBubble, true)
+        setImageResource(R.drawable.ic_wheat)
+        setColorFilter(palette.primary)
+        val pad = dp(12)
+        setPadding(pad,pad,pad,pad)
+        contentDescription = "CloudBot kontrol panelini aç; taşımak için sürükle"
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+    fun wheatPanel(status: String, startLabel: String, canStart: Boolean, canPause: Boolean,
+                   canStop: Boolean, start: () -> Unit, pause: () -> Unit, stop: () -> Unit,
+                   collapse: () -> Unit, settings: () -> Unit, errors: () -> Unit,
+                   close: () -> Unit): View {
+        val panel = card()
+        val header = row()
+        header.addView(icon(R.drawable.ic_wheat, palette.primary))
+        header.addView(text("CloudBot", CloudTextStyle.SUBTITLE),
+            LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
+        header.addView(button("–", CloudKind.SECONDARY, CloudSize.SMALL, collapse).apply {
+            contentDescription = "Paneli küçült"
+        }, LinearLayout.LayoutParams(dp(52),-2))
+        add(panel,header)
+        add(panel,chip(status),CloudTokens.smallSpacing)
+        fun control(label: String, kind: CloudKind, enabled: Boolean, action: () -> Unit) =
+            button(label,kind,CloudSize.SMALL,action).apply {
+                isEnabled = enabled
+                alpha = if (enabled) 1f else .45f
+            }
+        add(panel,control(startLabel,CloudKind.PRIMARY,canStart,start),CloudTokens.smallSpacing)
+        val controls = row()
+        controls.addView(control("Duraklat",CloudKind.SECONDARY,canPause,pause),
+            LinearLayout.LayoutParams(0,-2,1f))
+        controls.addView(control("Durdur",CloudKind.DANGER,canStop,stop),
+            LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
+        add(panel,controls,CloudTokens.smallSpacing)
+        add(panel,divider(),CloudTokens.smallSpacing)
+        add(panel,setting("Ayarlar","",R.drawable.ic_settings,settings),0)
+        add(panel,setting("Hata günlüğü","",R.drawable.ic_info,errors),0)
+        add(panel,button("Paneli kapat",CloudKind.SECONDARY,CloudSize.SMALL,close),0)
+        return ScrollView(ctx).apply { addView(panel); isFillViewport = true }
+    }
     data class Shell(val root: LinearLayout, val body: LinearLayout)
     fun shell(isSettings: Boolean, home: () -> Unit, settings: () -> Unit): Shell {
         val root = column().apply { setBackgroundColor(palette.background) }
@@ -108,7 +150,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean) {
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val bar = row().apply {
             setBackgroundColor(palette.surface); setPadding(dp(12),dp(6),dp(12),dp(6))
-            addView(nav("Ana ekran",R.drawable.ic_home,!isSettings,home),LinearLayout.LayoutParams(0,-2,1f))
+            addView(nav("Yüzen panel",R.drawable.ic_home,!isSettings,home),LinearLayout.LayoutParams(0,-2,1f))
             addView(nav("Ayarlar",R.drawable.ic_settings,isSettings,settings),LinearLayout.LayoutParams(0,-2,1f))
         }
         root.addView(bar)

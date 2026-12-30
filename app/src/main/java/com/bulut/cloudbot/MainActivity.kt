@@ -1,6 +1,12 @@
 package com.bulut.cloudbot
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import com.bulut.cloudbot.overlay.OverlayService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -19,6 +25,10 @@ class MainActivity : Activity() {
     private enum class Page { HOME, SETTINGS, ERRORS }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
+    private var awaitingOverlay = false
+    private var attemptedLaunch = false
+    private var resumed = false
+    private var notificationPending = false
     private var mode = ThemeMode.SYSTEM
     private lateinit var ui: CloudUi
     private val errors get() = (application as CloudBotApplication).errors
@@ -30,20 +40,110 @@ class MainActivity : Activity() {
         setTheme(if (dark) R.style.CloudThemeDark else R.style.CloudTheme)
         super.onCreate(savedInstanceState)
         page = savedInstanceState?.getString("page")
-            ?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: Page.HOME
+            ?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: when (intent.getStringExtra(OverlayService.EXTRA_PAGE)) {
+                "settings" -> Page.SETTINGS
+                "errors" -> Page.ERRORS
+                else -> Page.HOME
+            }
+        awaitingOverlay = savedInstanceState?.getBoolean("awaitingOverlay") ?: false
+        attemptedLaunch = savedInstanceState?.getBoolean("attemptedLaunch") ?: false
+        notificationPending = savedInstanceState?.getBoolean("notificationPending") ?: false
         ui = CloudUi(this,dark)
         render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString("page",page.name); super.onSaveInstanceState(outState)
+        outState.putString("page",page.name)
+        outState.putBoolean("awaitingOverlay",awaitingOverlay)
+        outState.putBoolean("attemptedLaunch",attemptedLaunch)
+        outState.putBoolean("notificationPending",notificationPending)
+        super.onSaveInstanceState(outState)
     }
-    private fun navigate(destination: Page) { page = destination; render() }
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        if (notificationPending) {
+            notificationPending = false
+            window.decorView.post { if (resumed && !isFinishing && !isDestroyed) startPanelService() }
+            return
+        }
+        if (page != Page.HOME) return
+        val returning = awaitingOverlay
+        awaitingOverlay = false
+        val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
+            .getBoolean(OverlayService.FAILED, false)
+        if (Settings.canDrawOverlays(this) && (returning || (!attemptedLaunch && !failed))) {
+            attemptedLaunch = true
+            window.decorView.post { if (resumed && !isFinishing && !isDestroyed && page == Page.HOME) launchPanel() }
+        } else render()
+    }
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+    private fun navigate(destination: Page) {
+        page = destination
+        if (destination == Page.HOME && Settings.canDrawOverlays(this)) launchPanel()
+        else render()
+    }
+    private fun requestOverlay() {
+        if (Settings.canDrawOverlays(this)) { launchPanel(); return }
+        try {
+            page = Page.HOME
+            attemptedLaunch = true
+            awaitingOverlay = true
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            awaitingOverlay = false
+            reportActionFailure(ErrorCode.PERMISSION_FAILED,e)
+        }
+    }
+    private fun launchPanel() {
+        if (!Settings.canDrawOverlays(this)) { render(); return }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("notificationRequested",false)) {
+            preferences.edit().putBoolean("notificationRequested",true).apply()
+            try {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 51)
+                return
+            } catch (e: Exception) {
+                errors.record(ErrorCode.PERMISSION_FAILED,e)
+            }
+        }
+        startPanelService()
+    }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if (requestCode == 51 && !isFinishing) {
+            if (resumed) startPanelService() else notificationPending = true
+        }
+    }
+    private fun startPanelService() {
+        if (!resumed) { notificationPending = true; return }
+        if (!Settings.canDrawOverlays(this)) { render(); return }
+        try {
+            val service = Intent(this, OverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            finish()
+        } catch (e: Exception) {
+            reportActionFailure(ErrorCode.OVERLAY_FAILED,e)
+        }
+    }
     private fun render() {
         val shell = ui.shell(page != Page.HOME,{ navigate(Page.HOME) },{ navigate(Page.SETTINGS) })
         if (page == Page.ERRORS) {
             renderErrors(shell)
         } else if (page == Page.SETTINGS) {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
+            val overlay = ui.card()
+            ui.add(overlay,ui.text("Yüzen kontrol paneli",CloudTextStyle.SUBTITLE))
+            ui.add(overlay,ui.text(if (Settings.canDrawOverlays(this)) "Ekran üstü izin açık" else "Ekran üstü izin gerekli",CloudTextStyle.CAPTION))
+            ui.add(overlay,ui.button("Paneli aç") { requestOverlay() })
+            ui.add(overlay,ui.button("Paneli kapat",CloudKind.SECONDARY) {
+                stopService(Intent(this,OverlayService::class.java))
+                render()
+            })
+            ui.add(shell.body,overlay)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {
@@ -64,20 +164,14 @@ class MainActivity : Activity() {
             })
             ui.add(shell.body,about)
         } else {
-            ui.add(shell.body,ui.text("Kontrol merkezi",CloudTextStyle.TITLE))
+            ui.add(shell.body,ui.text("Yüzen kontrol paneli",CloudTextStyle.TITLE))
             val state = ui.card()
-            ui.add(state,ui.chip("Kurulum aşaması"))
-            ui.add(state,ui.text("Otomasyon motoru hazır değil",CloudTextStyle.SUBTITLE))
-            ui.add(state,ui.text("Arayüz, tema ve hata günlüğü altyapısı hazır.",CloudTextStyle.CAPTION))
+            ui.add(state,ui.text("Buğday simgesi",CloudTextStyle.SUBTITLE))
+            ui.add(state,ui.text("CloudBot ekran kenarında çalışır. Simgeyi sürükleyebilir veya dokunarak kontrol panelini açabilirsin."))
+            ui.add(state,ui.text(if (Settings.canDrawOverlays(this)) "Ekran üstü izin açık." else "Panel için diğer uygulamaların üzerinde gösterme izni gerekiyor.",CloudTextStyle.CAPTION))
+            ui.add(state,ui.button(if (Settings.canDrawOverlays(this)) "Paneli aç" else "İzin ver") { requestOverlay() })
+            ui.add(state,ui.button("Hata günlüğü",CloudKind.SECONDARY) { navigate(Page.ERRORS) })
             ui.add(shell.body,state)
-            val components=ui.card()
-            ui.add(components,ui.text("Altyapı",CloudTextStyle.SUBTITLE))
-            ui.add(components,ui.text("Ortak arayüz bileşenleri"))
-            ui.add(components,ui.text("Kalıcı hata günlüğü",CloudTextStyle.CAPTION))
-            ui.add(components,ui.divider())
-            ui.add(components,ui.text("Ekran yakalama: eklenmedi",CloudTextStyle.CAPTION))
-            ui.add(components,ui.text("Dokunma motoru: eklenmedi",CloudTextStyle.CAPTION))
-            ui.add(shell.body,components)
         }
         ui.attach(this,shell)
     }

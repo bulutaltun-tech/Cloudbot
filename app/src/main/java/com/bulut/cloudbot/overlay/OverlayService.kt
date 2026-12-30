@@ -1,0 +1,294 @@
+package com.bulut.cloudbot.overlay
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.view.WindowManager
+import com.bulut.cloudbot.CloudBotApplication
+import com.bulut.cloudbot.MainActivity
+import com.bulut.cloudbot.R
+import com.bulut.cloudbot.diagnostics.ErrorCode
+import com.bulut.cloudbot.ui.CloudTokens
+import com.bulut.cloudbot.ui.CloudUi
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** User-started, local, visible overlay. Never restarts itself from the background. */
+class OverlayService : Service() {
+    companion object {
+        const val EXTRA_PAGE = "cloudbot.panel.page"
+        const val PREFS = "cloudbot_overlay"
+        const val FAILED = "startup_failed"
+        private const val ACTION_CLOSE = "com.bulut.cloudbot.overlay.CLOSE"
+        private const val CHANNEL = "cloudbot_panel"
+        private const val NOTIFICATION = 71
+    }
+
+    private val preferences by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private val errors get() = (application as CloudBotApplication).errors
+    private val controls = AutomationControls()
+    private lateinit var windowManager: WindowManager
+    private lateinit var overlayContext: Context
+    private lateinit var ui: CloudUi
+    private var attached: View? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var expanded = false
+    private var closing = false
+    private var anchorX = 1f
+    private var anchorY = .40f
+    private var controlError = false
+
+    @Suppress("DEPRECATION")
+    private val windowType: Int
+        get() = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else WindowManager.LayoutParams.TYPE_PHONE
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CLOSE) {
+            closePanel()
+            return START_NOT_STICKY
+        }
+        if (closing) return START_NOT_STICKY
+        try {
+            if (!Settings.canDrawOverlays(this)) {
+                fail(ErrorCode.PERMISSION_FAILED, SecurityException("Overlay permission missing"))
+                return START_NOT_STICKY
+            }
+            // Promote immediately; creating the window is deliberately after this step.
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else startForeground(NOTIFICATION, notification)
+            if (attached == null) {
+                configureWindow()
+                anchorX = preferences.getFloat("anchor_x",1f).coerceIn(0f,1f)
+                anchorY = preferences.getFloat("anchor_y",.40f).coerceIn(0f,1f)
+                show(false)
+            }
+            preferences.edit().putBoolean(FAILED,false).apply()
+        } catch (e: Exception) {
+            fail(ErrorCode.OVERLAY_FAILED,e)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun configureWindow() {
+        overlayContext = if (Build.VERSION.SDK_INT >= 30) {
+            val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+                ?: error("Default display unavailable")
+            createDisplayContext(display).createWindowContext(windowType,null)
+        } else this
+        windowManager = overlayContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        ui = CloudUi(overlayContext,true,CloudTokens.wheat)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun usableBounds(): Rect {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = windowManager.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            return Rect(insets.left,insets.top,
+                (metrics.bounds.width()-insets.right).coerceAtLeast(insets.left+1),
+                (metrics.bounds.height()-insets.bottom).coerceAtLeast(insets.top+1))
+        }
+        val size = Point()
+        windowManager.defaultDisplay.getSize(size)
+        return Rect(0,0,size.x.coerceAtLeast(1),size.y.coerceAtLeast(1))
+    }
+
+    private fun layout(panel: Boolean): WindowManager.LayoutParams {
+        val bounds = usableBounds()
+        val width = ui.dp(if (panel) CloudTokens.wheatPanelWidth else CloudTokens.wheatBubble).coerceIn(1,bounds.width())
+        val height = ui.dp(if (panel) CloudTokens.wheatPanelHeight else CloudTokens.wheatBubble).coerceIn(1,bounds.height())
+        return WindowManager.LayoutParams(width,height,windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                (if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN else 0),
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            if (Build.VERSION.SDK_INT >= 30) {
+                setFitInsetsTypes(0)
+            }
+            // Anchor the panel next to the bubble on the same edge, not to the screen center.
+            x = bounds.left + ((bounds.width()-width)*anchorX).roundToInt()
+            y = bounds.top + ((bounds.height()-height)*anchorY).roundToInt()
+            title = "CloudBot"
+        }
+    }
+
+    private fun show(panel: Boolean) {
+        check(Settings.canDrawOverlays(this)) { "Overlay permission missing" }
+        detach()
+        expanded = panel
+        val status = when {
+            controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
+            !controls.available -> "Otomasyon motoru henüz bağlı değil"
+            controls.state == AutomationControls.State.RUNNING -> "Çalışıyor"
+            controls.state == AutomationControls.State.PAUSED -> "Duraklatıldı"
+            else -> "Hazır"
+        }
+        val view = if (panel) ui.wheatPanel(status,
+            if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
+            controls.canStart,controls.canPause,controls.canStop,
+            { performControl { controls.startOrResume() } },
+            { performControl { controls.pause() } },
+            { performControl { controls.stop() } },
+            { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() })
+        else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
+        val lp = layout(panel)
+        windowManager.addView(view,lp)
+        attached = view
+        params = lp
+    }
+
+    private fun safelyShow(panel: Boolean) {
+        if (closing) return
+        try { show(panel) } catch (e: Exception) { fail(ErrorCode.OVERLAY_FAILED,e) }
+    }
+
+    @Suppress("ClickableViewAccessibility")
+    private fun installDrag(view: View) {
+        var downX = 0f
+        var downY = 0f
+        var originX = 0
+        var originY = 0
+        var dragging = false
+        val slop = ViewConfiguration.get(overlayContext).scaledTouchSlop
+        view.setOnTouchListener { v, event ->
+            val lp = params ?: return@setOnTouchListener false
+            try {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        originX = lp.x; originY = lp.y; dragging = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX-downX; val dy = event.rawY-downY
+                        if (abs(dx) > slop || abs(dy) > slop) dragging = true
+                        if (dragging) {
+                            val bounds = usableBounds()
+                            lp.x = (originX+dx.roundToInt()).coerceIn(bounds.left,(bounds.right-lp.width).coerceAtLeast(bounds.left))
+                            lp.y = (originY+dy.roundToInt()).coerceIn(bounds.top,(bounds.bottom-lp.height).coerceAtLeast(bounds.top))
+                            windowManager.updateViewLayout(v,lp)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (dragging) saveAnchor(lp) else v.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (dragging) saveAnchor(lp)
+                        true
+                    }
+                    else -> true
+                }
+            } catch (e: Exception) {
+                fail(ErrorCode.OVERLAY_FAILED,e)
+                true
+            }
+        }
+    }
+
+    private fun saveAnchor(lp: WindowManager.LayoutParams) {
+        val bounds = usableBounds()
+        anchorX = ((lp.x-bounds.left).toFloat()/(bounds.width()-lp.width).coerceAtLeast(1)).coerceIn(0f,1f)
+        anchorY = ((lp.y-bounds.top).toFloat()/(bounds.height()-lp.height).coerceAtLeast(1)).coerceIn(0f,1f)
+        preferences.edit().putFloat("anchor_x",anchorX).putFloat("anchor_y",anchorY).apply()
+    }
+
+    private fun performControl(action: () -> Boolean) {
+        try {
+            controlError = !action()
+            if (controlError) errors.record(ErrorCode.DECISION_FAILED,IllegalStateException("Engine rejected control"))
+        } catch (e: Exception) {
+            controlError = true
+            errors.record(ErrorCode.DECISION_FAILED,e)
+        }
+        safelyShow(true)
+    }
+
+    private fun pageIntent(page: String) = Intent(this,MainActivity::class.java)
+        .putExtra(EXTRA_PAGE,page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private fun openPage(page: String) {
+        try {
+            show(false)
+            startActivity(pageIntent(page))
+        } catch (e: Exception) { fail(ErrorCode.OVERLAY_FAILED,e) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildNotification(): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+            ?: error("Notification manager unavailable")
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL,"CloudBot kontrol paneli",NotificationManager.IMPORTANCE_LOW))
+        }
+        val open = PendingIntent.getActivity(this,1,pageIntent("settings"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val close = PendingIntent.getService(this,2,Intent(this,OverlayService::class.java).setAction(ACTION_CLOSE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this,CHANNEL) else Notification.Builder(this)
+        return builder.setSmallIcon(R.drawable.ic_wheat).setContentTitle("CloudBot")
+            .setContentText("Yüzen kontrol paneli açık").setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open).addAction(R.drawable.ic_wheat,"Paneli kapat",close).build()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (attached != null) safelyShow(expanded)
+    }
+
+    private fun detach() {
+        val old = attached ?: return
+        windowManager.removeViewImmediate(old)
+        attached = null
+        params = null
+    }
+
+    private fun fail(code: ErrorCode, e: Exception) {
+        preferences.edit().putBoolean(FAILED,true).apply()
+        errors.record(code,e)
+        closePanel()
+    }
+
+    private fun closePanel() {
+        closing = true
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        closing = true
+        try {
+            if (controls.canStop && !controls.stop()) {
+                errors.record(ErrorCode.DECISION_FAILED,IllegalStateException("Engine did not stop"))
+            }
+        } catch (e: Exception) { errors.record(ErrorCode.DECISION_FAILED,e) }
+        try { detach() } catch (e: Exception) { errors.record(ErrorCode.OVERLAY_FAILED,e) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+}
