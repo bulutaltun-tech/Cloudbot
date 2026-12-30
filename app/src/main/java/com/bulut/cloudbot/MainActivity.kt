@@ -1,6 +1,7 @@
 package com.bulut.cloudbot
 
 import android.app.Activity
+import com.bulut.cloudbot.access.CloudAccessService
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -66,7 +67,7 @@ class MainActivity : Activity() {
             window.decorView.post { if (resumed && !isFinishing && !isDestroyed) startPanelService() }
             return
         }
-        if (page != Page.HOME) return
+        if (page != Page.HOME) { render(); return }
         val returning = awaitingOverlay
         awaitingOverlay = false
         val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
@@ -144,6 +145,16 @@ class MainActivity : Activity() {
                 render()
             })
             ui.add(shell.body,overlay)
+            val access = ui.card()
+            ui.add(access,ui.text("Erişilebilirlik servisi",CloudTextStyle.SUBTITLE))
+            ui.add(access,ui.text(if (CloudAccessService.connected) "Bağlı" else "İzin gerekli veya servis henüz bağlı değil",CloudTextStyle.CAPTION))
+            ui.add(access,ui.text("Dokunma izni yalnızca Android ayarlarından verilir. Başlat, açık uygulamaya bir oturum bağlar; hiçbir görev kendiliğinden başlamaz."))
+            ui.add(access,ui.button("Erişilebilirlik ayarları",CloudKind.SECONDARY) {
+                try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                catch (e: Exception) { reportActionFailure(ErrorCode.PERMISSION_FAILED,e) }
+            })
+            ui.add(access,ui.button("Durumu yenile",CloudKind.SECONDARY) { render() })
+            ui.add(shell.body,access)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {

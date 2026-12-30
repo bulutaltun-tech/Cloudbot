@@ -1,1 +1,3 @@
-<resources><string name="app_name">CloudBot</string></resources>
+<resources><string name="app_name">CloudBot</string><string name="cloud_access_label">CloudBot dokunma servisi</string>
+    <string name="cloud_access_description">Yalnızca açık kullanıcı oturumunda seçilen uygulamada dokunma ve kaydırma komutları çalıştırır. Ekran metinleri saklanmaz. Durdur ile yeni komutlar engellenir.</string>
+</resources>

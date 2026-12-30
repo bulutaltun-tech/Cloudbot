@@ -17,6 +17,9 @@ class AutomationControls(private val backend: AutomationBackend? = null) {
     val canPause get() = available && state == State.RUNNING
     val canStop get() = available && state != State.IDLE
 
+    /** Used after an OS interruption or permission revocation. */
+    fun reset() { state = State.IDLE }
+
     fun startOrResume(): Boolean {
         if (!canStart) return false
         val engine = backend ?: return false

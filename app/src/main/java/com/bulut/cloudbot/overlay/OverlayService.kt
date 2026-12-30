@@ -23,6 +23,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import com.bulut.cloudbot.access.CloudAccessService
 import com.bulut.cloudbot.CloudBotApplication
 import com.bulut.cloudbot.MainActivity
 import com.bulut.cloudbot.R
@@ -45,7 +46,21 @@ class OverlayService : Service() {
 
     private val preferences by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     private val errors get() = (application as CloudBotApplication).errors
-    private val controls = AutomationControls()
+    private val controls = AutomationControls(object : AutomationBackend {
+        override fun start() = CloudAccessService.startSession()
+        override fun resume() = CloudAccessService.resumeSession()
+        override fun pause() = CloudAccessService.pauseSession()
+        override fun stop() = CloudAccessService.stopSession()
+    })
+    private val accessChanged: () -> Unit = {
+        if (!CloudAccessService.connected || CloudAccessService.targetPackage == null) controls.reset()
+        controlError = false
+        if (attached != null && expanded && !closing) safelyShow(true)
+    }
+    override fun onCreate() {
+        super.onCreate()
+        CloudAccessService.addListener(accessChanged)
+    }
     private lateinit var windowManager: WindowManager
     private lateinit var overlayContext: Context
     private lateinit var ui: CloudUi
@@ -144,14 +159,14 @@ class OverlayService : Service() {
         expanded = panel
         val status = when {
             controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
-            !controls.available -> "Otomasyon motoru henüz bağlı değil"
-            controls.state == AutomationControls.State.RUNNING -> "Çalışıyor"
-            controls.state == AutomationControls.State.PAUSED -> "Duraklatıldı"
-            else -> "Hazır"
+            !CloudAccessService.connected -> "Erişilebilirlik izni gerekli • Ayarlar"
+            controls.state == AutomationControls.State.RUNNING -> "Dokunma oturumu açık • Görev yok"
+            controls.state == AutomationControls.State.PAUSED -> "Dokunma duraklatıldı"
+            else -> "Dokunma hazır • Görev motoru yok\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
         val view = if (panel) ui.wheatPanel(status,
             if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
-            controls.canStart,controls.canPause,controls.canStop,
+            controls.canStart && CloudAccessService.connected,controls.canPause,controls.canStop,
             { performControl { controls.startOrResume() } },
             { performControl { controls.pause() } },
             { performControl { controls.stop() } },
@@ -236,6 +251,8 @@ class OverlayService : Service() {
 
     private fun openPage(page: String) {
         try {
+            CloudAccessService.stopSession()
+            controls.reset()
             show(false)
             startActivity(pageIntent(page))
         } catch (e: Exception) { fail(ErrorCode.OVERLAY_FAILED,e) }
@@ -277,11 +294,15 @@ class OverlayService : Service() {
 
     private fun closePanel() {
         closing = true
+        CloudAccessService.stopSession()
+        controls.reset()
         stopSelf()
     }
 
     override fun onDestroy() {
         closing = true
+        CloudAccessService.removeListener(accessChanged)
+        CloudAccessService.stopSession()
         try {
             if (controls.canStop && !controls.stop()) {
                 errors.record(ErrorCode.DECISION_FAILED,IllegalStateException("Engine did not stop"))
