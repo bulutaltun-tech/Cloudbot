@@ -5,6 +5,7 @@
     android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
+    android:canTakeScreenshot="true"
     android:notificationTimeout="100"
     android:isAccessibilityTool="false"
     android:description="@string/cloud_access_description"/>

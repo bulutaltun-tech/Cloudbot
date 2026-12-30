@@ -5,7 +5,17 @@ import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.Path
+import android.os.Build
+import android.os.SystemClock
+import android.view.Display
+import android.view.accessibility.AccessibilityWindowInfo
+import com.bulut.cloudbot.capture.CaptureFailure
+import com.bulut.cloudbot.capture.CaptureFrame
+import com.bulut.cloudbot.capture.CaptureGeometry
+import com.bulut.cloudbot.capture.CaptureMode
 import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +35,14 @@ class CloudAccessService : AccessibilityService() {
         fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
         private fun notifyListeners() { listeners.toList().forEach { it() } }
         fun activePackage(): String? = service?.foregroundPackage()
+        val captureSupported get() = Build.VERSION.SDK_INT >= 30
+        /** Main-thread-only. Each request yields one borrowed frame or a failure. */
+        fun capture(expectedPackage: String, result: (CaptureFrame?, CaptureFailure?) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(null,CaptureFailure.UNAVAILABLE)
+            else instance.requestCapture(expectedPackage,result)
+        }
         fun startSession(): Boolean = service?.begin() == true
         fun resumeSession(): Boolean = service?.resume() == true
         fun pauseSession(): Boolean = service?.pause() == true
@@ -40,6 +58,13 @@ class CloudAccessService : AccessibilityService() {
     private var paused = false
     private var busy = false
     private var epoch = 0L
+    private var captureSerial = 0L
+    private var pendingCapture: Long? = null
+    private var cancelCapture: (() -> Unit)? = null
+    private var lastCaptureAt = -500L
+
+    private data class WindowSnapshot(val id: Int, val bounds: Rect, val screen: Rect,
+                                      val rotation: Int, val mode: CaptureMode)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -120,12 +145,14 @@ class CloudAccessService : AccessibilityService() {
         if (target == null || paused) return false
         paused = true
         epoch++
+        cancelCapture?.invoke()
         return true
     }
     private fun end() {
         target = null
         paused = false
         epoch++
+        cancelCapture?.invoke()
         // Android offers no direct cancellation of a dispatched gesture. Never inject a
         // second gesture to cancel it. Its callback clears busy; max duration is 750 ms.
     }
@@ -133,7 +160,7 @@ class CloudAccessService : AccessibilityService() {
     @Suppress("DEPRECATION")
     private fun send(spec: GestureSpec, expectedPackage: String, result: (Boolean) -> Unit): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper() || service !== this ||
-            paused || busy || target != expectedPackage || !allowed(expectedPackage) ||
+            paused || busy || pendingCapture != null || target != expectedPackage || !allowed(expectedPackage) ||
             foregroundPackage() != expectedPackage) return false
         return try {
             val size = Point()
@@ -165,6 +192,146 @@ class CloudAccessService : AccessibilityService() {
             busy = false
             journal.record(ErrorCode.GESTURE_FAILED,e)
             false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun snapshot(pkg: String): WindowSnapshot? {
+        if (Build.VERSION.SDK_INT < 30 || !allowed(pkg)) return null
+        val root = rootInActiveWindow ?: return null
+        val id = try {
+            if (root.packageName?.toString() != pkg) return null
+            root.windowId
+        } finally { root.recycle() }
+        val display = (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay
+        if (display.displayId != Display.DEFAULT_DISPLAY) return null
+        val size = Point()
+        display.getRealSize(size)
+        val screen = Rect(0,0,size.x,size.y)
+        val visible = windows
+        try {
+            val window = visible.firstOrNull { it.id == id && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?: return null
+            if (window.displayId != Display.DEFAULT_DISPLAY) return null
+            val bounds = Rect()
+            window.getBoundsInScreen(bounds)
+            if (bounds.isEmpty || !screen.contains(bounds)) return null
+            val mode = if (Build.VERSION.SDK_INT >= 34) CaptureMode.WINDOW else CaptureMode.DISPLAY
+            // A full-display screenshot is accepted only on legacy supported versions and
+            // only if the target occupies the whole display with no overlapping reported window.
+            // Never use a full display screenshot as a workaround for a secure/failed window.
+            if (mode == CaptureMode.DISPLAY) {
+                if (bounds != screen) return null
+                if (visible.any { other ->
+                    if (other.id == id || other.layer < window.layer) false
+                    else {
+                        val area = Rect()
+                        other.getBoundsInScreen(area)
+                        Rect.intersects(bounds,area)
+                    }
+                }) return null
+            }
+            return WindowSnapshot(id,bounds,screen,display.rotation,mode)
+        } finally { visible.forEach { it.recycle() } }
+    }
+
+    private fun requestCapture(pkg: String, callback: (CaptureFrame?, CaptureFailure?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) { callback(null,CaptureFailure.UNAVAILABLE); return }
+        if (service !== this || paused || target != pkg || !allowed(pkg)) {
+            callback(null,CaptureFailure.SESSION); return
+        }
+        if (pendingCapture != null || busy) { callback(null,CaptureFailure.BUSY); return }
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCaptureAt < 500L) { callback(null,CaptureFailure.RATE_LIMIT); return }
+        val before = try { snapshot(pkg) } catch (e: Exception) {
+            journal.record(ErrorCode.CAPTURE_FAILED,e); callback(null,CaptureFailure.ANDROID_ERROR); return
+        }
+        if (before == null) { callback(null,CaptureFailure.UNSAFE_WINDOW); return }
+        val serial = ++captureSerial
+        val token = epoch
+        pendingCapture = serial
+        lastCaptureAt = now
+        fun finish(frame: CaptureFrame?, failure: CaptureFailure?) {
+            if (pendingCapture != serial) return
+            pendingCapture = null
+            cancelCapture = null
+            try { callback(frame,failure) } catch (e: Exception) { journal.record(ErrorCode.CAPTURE_FAILED,e) }
+        }
+        fun failure(reason: CaptureFailure, detail: String? = null) {
+            if (pendingCapture != serial) return
+            if (detail != null) journal.record(ErrorCode.CAPTURE_FAILED,IllegalStateException(detail))
+            finish(null,reason)
+        }
+        // Cancel delivery now, but hold the one-request gate until the OS returns or times out.
+        cancelCapture = {
+            if (pendingCapture == serial) {
+                cancelCapture = null
+                try { callback(null,CaptureFailure.STALE) } catch (e: Exception) { journal.record(ErrorCode.CAPTURE_FAILED,e) }
+            }
+        }
+        main.postDelayed({
+            if (pendingCapture == serial) {
+                if (token != epoch || service !== this) {
+                    pendingCapture = null; cancelCapture = null
+                } else failure(CaptureFailure.TIMEOUT,"Screenshot callback timed out")
+            }
+        },5000L)
+        val listener = object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) {
+                val buffer = screenshot.hardwareBuffer
+                try {
+                    if (pendingCapture != serial) return
+                    if (token != epoch || service !== this) {
+                        pendingCapture = null; cancelCapture = null; return
+                    }
+                    if (paused || target != pkg || snapshot(pkg) != before) {
+                        failure(CaptureFailure.STALE); return
+                    }
+                    if (buffer.width.toLong() * buffer.height > 8_000_000L) {
+                        failure(CaptureFailure.MEMORY_LIMIT,"Capture exceeds pixel budget"); return
+                    }
+                    val geometry = CaptureGeometry(before.bounds.left,before.bounds.top,
+                        before.bounds.width(),before.bounds.height(),buffer.width,buffer.height)
+                    if (!geometry.valid() || (before.mode == CaptureMode.DISPLAY &&
+                        (buffer.width != before.screen.width() || buffer.height != before.screen.height()))) {
+                        failure(CaptureFailure.GEOMETRY,"Capture dimensions do not match target"); return
+                    }
+                    val hardware = Bitmap.wrapHardwareBuffer(buffer,screenshot.colorSpace)
+                        ?: error("Screenshot buffer unavailable")
+                    try {
+                        val bitmap = hardware.copy(Bitmap.Config.ARGB_8888,false)
+                            ?: error("Screenshot bitmap copy unavailable")
+                        try {
+                            finish(CaptureFrame(bitmap,geometry,before.mode,screenshot.timestamp),null)
+                        } finally { bitmap.recycle() }
+                    } finally { hardware.recycle() }
+                } catch (e: Exception) {
+                    journal.record(ErrorCode.CAPTURE_FAILED,e)
+                    failure(CaptureFailure.ANDROID_ERROR)
+                } catch (e: OutOfMemoryError) {
+                    journal.record(ErrorCode.CAPTURE_FAILED,e)
+                    failure(CaptureFailure.MEMORY_LIMIT)
+                } finally { buffer.close() }
+            }
+            override fun onFailure(errorCode: Int) {
+                if (pendingCapture != serial) return
+                if (token != epoch || service !== this) {
+                    pendingCapture = null; cancelCapture = null; return
+                }
+                val reason = when (errorCode) {
+                    ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> CaptureFailure.RATE_LIMIT
+                    ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> CaptureFailure.SECURE
+                    else -> CaptureFailure.ANDROID_ERROR
+                }
+                failure(reason,if (reason == CaptureFailure.RATE_LIMIT) null else "Android screenshot error $errorCode")
+            }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow(before.id,mainExecutor,listener)
+            else takeScreenshot(Display.DEFAULT_DISPLAY,mainExecutor,listener)
+        } catch (e: Exception) {
+            journal.record(ErrorCode.CAPTURE_FAILED,e)
+            failure(CaptureFailure.ANDROID_ERROR)
         }
     }
 

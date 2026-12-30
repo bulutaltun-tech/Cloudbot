@@ -24,6 +24,7 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import com.bulut.cloudbot.access.CloudAccessService
+import com.bulut.cloudbot.capture.CaptureFailure
 import com.bulut.cloudbot.CloudBotApplication
 import com.bulut.cloudbot.MainActivity
 import com.bulut.cloudbot.R
@@ -55,6 +56,7 @@ class OverlayService : Service() {
     private val accessChanged: () -> Unit = {
         if (!CloudAccessService.connected || CloudAccessService.targetPackage == null) controls.reset()
         controlError = false
+        captureStatus = null
         if (attached != null && expanded && !closing) safelyShow(true)
     }
     override fun onCreate() {
@@ -71,6 +73,8 @@ class OverlayService : Service() {
     private var anchorX = 1f
     private var anchorY = .40f
     private var controlError = false
+    private var captureStatus: String? = null
+    private var testingCapture = false
 
     @Suppress("DEPRECATION")
     private val windowType: Int
@@ -170,7 +174,9 @@ class OverlayService : Service() {
             { performControl { controls.startOrResume() } },
             { performControl { controls.pause() } },
             { performControl { controls.stop() } },
-            { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() })
+            { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() },
+            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture,
+            captureStatus, { testCapture() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         windowManager.addView(view,lp)
@@ -235,7 +241,31 @@ class OverlayService : Service() {
         preferences.edit().putFloat("anchor_x",anchorX).putFloat("anchor_y",anchorY).apply()
     }
 
+    private fun testCapture() {
+        val pkg = CloudAccessService.targetPackage ?: return
+        if (testingCapture || controls.state != AutomationControls.State.RUNNING) return
+        testingCapture = true
+        captureStatus = "Ekran yakalanıyor…"
+        safelyShow(true)
+        if (closing) { testingCapture = false; return }
+        CloudAccessService.capture(pkg) { frame, reason ->
+            testingCapture = false
+            captureStatus = if (frame != null) {
+                "Yakalandı: " + frame.geometry.imageWidth + " × " + frame.geometry.imageHeight +
+                    if (frame.mode == com.bulut.cloudbot.capture.CaptureMode.WINDOW) " • Pencere" else " • Ekran"
+            } else when (reason) {
+                CaptureFailure.SECURE -> "Korumalı ekran • Yakalanmadı"
+                CaptureFailure.RATE_LIMIT, CaptureFailure.BUSY -> "Biraz bekle ve tekrar dene"
+                CaptureFailure.STALE, CaptureFailure.SESSION -> "Oturum değişti • Yakalama durdu"
+                CaptureFailure.UNSAFE_WINDOW -> "Hedef pencere doğrulanamadı"
+                else -> "Yakalama başarısız: " + reason?.name
+            }
+            if (!closing && expanded && attached != null) safelyShow(true)
+        }
+    }
+
     private fun performControl(action: () -> Boolean) {
+        captureStatus = null
         try {
             controlError = !action()
             if (controlError) errors.record(ErrorCode.DECISION_FAILED,IllegalStateException("Engine rejected control"))
