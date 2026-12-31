@@ -1,6 +1,8 @@
 package com.bulut.cloudbot.update
 
 import com.bulut.cloudbot.diagnostics.ErrorCode
+import com.bulut.cloudbot.download.ResumableFile
+import com.bulut.cloudbot.download.TransferControl
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,7 +17,7 @@ class GitHubUpdates(private val token: String?) {
     private val shaPattern = Regex("[a-f0-9]{64}")
     private val tagPattern = Regex("v0\\.1\\.([1-9][0-9]{0,9})")
     private fun safeSha(value: String): String = value.also { require(shaPattern.matches(it)) }
-    private fun open(url: URL,accept: String,redirects: Int = 0): HttpURLConnection {
+    private fun open(url: URL,accept: String,redirects: Int = 0, offset: Long? = null): HttpURLConnection {
         require(redirects <= 4 && url.protocol == "https" && url.port == -1 && url.userInfo == null)
         require(url.host == "api.github.com" || url.host == "release-assets.githubusercontent.com" ||
             url.host == "objects.githubusercontent.com" || url.host == "github-releases.githubusercontent.com")
@@ -25,6 +27,10 @@ class GitHubUpdates(private val token: String?) {
         connection.readTimeout = 30000
         connection.setRequestProperty("Accept",accept)
         connection.setRequestProperty("User-Agent","CloudBot-Updater")
+        if(offset!=null) {
+            connection.setRequestProperty("Accept-Encoding","identity")
+            if(offset>0) connection.setRequestProperty("Range","bytes="+offset+"-")
+        }
         if (url.host == "api.github.com" && redirects == 0 && !token.isNullOrBlank())
             connection.setRequestProperty("Authorization","Bearer " + token)
         val status = try { connection.responseCode }
@@ -35,9 +41,10 @@ class GitHubUpdates(private val token: String?) {
             require(!location.isNullOrBlank())
             val next = URL(url,location)
             require(next.host != "api.github.com")
-            return open(next,accept,redirects+1)
+            return open(next,accept,redirects+1,offset)
         }
-        if (status != 200) {
+        if (status != 200 && !(offset != null && status == 206)) {
+            if(offset!=null && (status==408 || status==429 || status>=500)) { connection.disconnect();throw java.io.IOException("Temporary download HTTP "+status) }
             val rateLimited = status == 429 || (status == 403 &&
                 (connection.getHeaderField("X-RateLimit-Remaining") == "0" ||
                     connection.getHeaderField("Retry-After") != null))
@@ -128,31 +135,10 @@ class GitHubUpdates(private val token: String?) {
         return UpdateOffer(latest.first,full,apkSha,choice,reason)
     }
 
-    fun download(asset: ReleaseAsset,sha: String,target: File,progress: (Long,Long) -> Unit) {
-        require(asset.size in 1L..DeltaFormat.MAX_APK_BYTES && safeSha(sha) == sha)
-        try {
-            response(assetUrl(asset.id),"application/octet-stream") { input ->
-                val hash = MessageDigest.getInstance("SHA-256")
-                target.outputStream().buffered().use { out ->
-                    var count = 0L
-                    val buffer = ByteArray(128*1024)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        require(n > 0 && count+n <= asset.size)
-                        out.write(buffer,0,n)
-                        hash.update(buffer,0,n)
-                        count += n
-                        progress(count,asset.size)
-                    }
-                    require(count == asset.size && DeltaFormat.hex(hash.digest()) == sha)
-                }
-            }
-        } catch (e: Exception) {
-            target.delete()
-            throw e
+    fun download(asset: ReleaseAsset,sha: String,target: File,label:String,control:TransferControl) {
+        require(asset.size in 1L..DeltaFormat.MAX_APK_BYTES && safeSha(sha)==sha)
+        ResumableFile.download(target,asset.size,sha,label,control) { offset ->
+            open(assetUrl(asset.id),"application/octet-stream",offset=offset)
         }
     }
 }
-
-

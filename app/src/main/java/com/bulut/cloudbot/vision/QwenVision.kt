@@ -1,5 +1,9 @@
 package com.bulut.cloudbot.vision
 
+import com.bulut.cloudbot.download.ResumableFile
+import com.bulut.cloudbot.download.TransferControl
+import com.bulut.cloudbot.download.TransferPaused
+import com.bulut.cloudbot.download.TransferService
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -11,6 +15,7 @@ import com.bulut.cloudbot.diagnostics.ErrorCode
 import com.bulut.cloudbot.diagnostics.ErrorJournal
 import java.io.File
 import java.net.URL
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -44,45 +49,61 @@ class QwenVision(context: Context, private val journal: ErrorJournal) {
         state=s
         main.post { listeners.toList().forEach { it() } }
     }
-    fun cancel() { if(agentRunning) stopAgent() else cancelled=true }
+    val partialAvailable get()=listOf(model,vision).any { ResumableFile.partial(File(dir,it.name)).length()>0 }
+    fun cancel() { if(agentRunning) stopAgent() else TransferService.pause(app,TransferService.MODEL) }
     private fun checkCancelled() { if(cancelled) throw InterruptedException("Qwen cancelled") }
-    private fun start(label: String, op: () -> String) {
-        if (!supported || !running.compareAndSet(false,true)) return
-        cancelled=false
-        publish(State(true,label))
-        worker.execute {
-            var result=State(false,"İşlem durduruldu.")
-            try {
-                val content=op()
-                checkCancelled()
-                result=State(false,"Tamamlandı.",content)
-            } catch (_: InterruptedException) {
-                result=State(false,"İşlem durduruldu.")
-            } catch (e: Exception) {
-                if (!cancelled) {
-                    journal.record(ErrorCode.QWEN_FAILED,e)
-                    result=State(false,"Qwen işlemi başarısız: " + (e.message ?: e.javaClass.simpleName).take(180))
-                }
-            } catch (e: OutOfMemoryError) {
-                journal.record(ErrorCode.QWEN_FAILED,e)
-                result=State(false,"Bellek yetersiz; Qwen durduruldu.")
-            } finally {
-                running.set(false)
-                publish(result)
-            }
-        }
+    fun download() {
+        if(!supported || running.get()) return
+        if(!TransferService.start(app,TransferService.MODEL)) publish(State(false,"İndirme servisi meşgul."))
     }
-    fun download() = start("Model doğrulanıyor / indiriliyor…") {
-        check(dir.mkdirs() || dir.isDirectory) { "Model klasörü açılamadı." }
-        for (asset in listOf(model,vision)) {
-            checkCancelled()
-            val dst=File(dir,asset.name)
-            if (valid(dst,asset)) continue
-            dst.delete()
-            check(dir.usableSpace >= asset.bytes + 128L*1024*1024) { "Disk alanı yetersiz." }
-            fetch(asset,dst)
+    fun performDownload(control:TransferControl) {
+        check(supported && running.compareAndSet(false,true)) { "Qwen meşgul." }
+        cancelled=false
+        publish(State(true,"Model arka planda hazırlanıyor…"))
+        control.observer={ p ->
+            val pct=if(p.total>0) p.done*100/p.total else 0
+            val details=java.lang.String.format(java.util.Locale.ROOT,"%d%% • %.2f / %.2f MB • %.2f MB/sn",pct,p.done/1e6,p.total/1e6,p.bytesPerSecond/1e6)
+            publish(State(true,p.label,details))
         }
-        "Q4 + Q8 görsel ağırlıkları SHA-256 doğrulandı; çevrimdışı kullanıma hazır."
+        try {
+            check(dir.isDirectory || dir.mkdirs())
+            var offset=0L
+            val total=model.bytes+vision.bytes
+            for(asset in listOf(model,vision)) {
+                control.check();control.batch(offset,total)
+                val dst=File(dir,asset.name)
+                ResumableFile.download(dst,asset.bytes,asset.sha,if(asset==model) "Q4 indiriliyor" else "Q8 görsel bileşen indiriliyor",control) { at ->
+                    openModel(URL("https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/"+revision+"/"+asset.name),at)
+                }
+                offset+=asset.bytes
+                control.report("Model doğrulandı",asset.bytes,asset.bytes,true)
+            }
+            publish(State(false,"Model SHA256 doğrulandı.","Çevrimdışı kullanıma hazır."))
+        } catch(e:TransferPaused) {
+            publish(State(false,"İndirme duraklatıldı.","Devam ettiğinde kalan dosya indirilecek."));throw e
+        } catch(e:Exception) {
+            publish(State(false,"Model indirme/doğrulama başarısız.","Devam et veya tekrar dene."));throw e
+        } catch(e:OutOfMemoryError) {
+            publish(State(false,"Bellek yetersiz, indirme durduruldu."));throw e
+        } finally { running.set(false);control.observer=null }
+    }
+
+    private fun openModel(url:URL,offset:Long,depth:Int=0):HttpsURLConnection {
+        check(depth<=8 && url.protocol=="https" && url.userInfo==null && url.port==-1)
+        val host=url.host.lowercase(java.util.Locale.ROOT)
+        check(host=="huggingface.co" || host.endsWith(".huggingface.co") || host=="hf.co" || host.endsWith(".hf.co"))
+        val c=url.openConnection() as HttpsURLConnection
+        c.connectTimeout=15000;c.readTimeout=15000;c.instanceFollowRedirects=false
+        c.setRequestProperty("Accept-Encoding","identity")
+        if(offset>0) c.setRequestProperty("Range","bytes="+offset+"-")
+        val status=try { c.responseCode } catch(e:Exception) { c.disconnect();throw e }
+        if(status in listOf(301,302,303,307,308)) {
+            val location=c.getHeaderField("Location");c.disconnect()
+            check(!location.isNullOrBlank())
+            return openModel(URL(url,location),offset,depth+1)
+        }
+        if(status!=200 && status!=206) { c.disconnect();throw IOException("Model HTTP "+status) }
+        return c
     }
     private fun valid(file: File, asset: Asset): Boolean {
         if (file.length()!=asset.bytes) return false
@@ -96,39 +117,6 @@ class QwenVision(context: Context, private val journal: ErrorJournal) {
             }
         }
         return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }==asset.sha
-    }
-    private fun fetch(asset: Asset,dst: File) {
-        val tmp=File(dir,asset.name+".part")
-        tmp.delete()
-        val url=URL("https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/"+revision+"/"+asset.name)
-        val connection=url.openConnection() as HttpsURLConnection
-        connection.connectTimeout=20000; connection.readTimeout=20000; connection.instanceFollowRedirects=true
-        val md=MessageDigest.getInstance("SHA-256")
-        try {
-            check(connection.responseCode==200) { "Model indirme HTTP "+connection.responseCode }
-            check(connection.url.protocol=="https") { "Güvensiz indirme yönlendirmesi." }
-            connection.inputStream.buffered().use { inp ->
-                tmp.outputStream().buffered().use { out ->
-                    val buffer=ByteArray(256*1024); var count=0L; var previous=-1
-                    while(true) {
-                        checkCancelled()
-                        val n=inp.read(buffer); if(n<0) break
-                        count+=n
-                        check(count<=asset.bytes) { "Model boyutu beklenenden büyük." }
-                        md.update(buffer,0,n);out.write(buffer,0,n)
-                        val pct=(count*100/asset.bytes).toInt()
-                        if(pct/5!=previous) {
-                            previous=pct/5
-                            publish(State(true,(if(asset==model) "Q4" else "Görsel Q8")+" indiriliyor: %"+pct))
-                        }
-                    }
-                    check(count==asset.bytes) { "Model eksik indirildi." }
-                }
-            }
-            checkCancelled()
-            check(md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }==asset.sha) { "Model SHA-256 uyuşmuyor." }
-            check(tmp.renameTo(dst)) { "Model dosyası yerleştirilemedi." }
-        } finally { connection.disconnect();tmp.delete() }
     }
     fun safe(): Boolean {
         val am=app.getSystemService(ActivityManager::class.java) ?: return false

@@ -16,7 +16,7 @@ internal fun deltaBaseIssue(actualSize: Long,expectedSize: Long,actualHash: () -
     else if (actualHash() != expectedHash) DeltaUnavailable.BASE_HASH else null
 data class UpdateOffer(val build: Long,val apk: ReleaseAsset,val apkSha: String,val delta: UpdateDelta?,
                        val deltaUnavailable: DeltaUnavailable? = null)
-enum class UpdatePhase { IDLE, CHECKING, OFFER, DOWNLOADING, PATCHING, VERIFYING, READY, INSTALLING, CONFIRM, FAILURE, CURRENT }
+enum class UpdatePhase { IDLE, CHECKING, OFFER, PAUSED, DOWNLOADING, PATCHING, VERIFYING, READY, INSTALLING, CONFIRM, FAILURE, CURRENT }
 data class UpdateState(val phase: UpdatePhase = UpdatePhase.IDLE,val message: String = "Güncellemeleri kontrol et.",
-                       val offer: UpdateOffer? = null,val done: Long = 0,val total: Long = 0)
+                       val offer: UpdateOffer? = null,val done: Long = 0,val total: Long = 0,val bytesPerSecond:Long=0)
 

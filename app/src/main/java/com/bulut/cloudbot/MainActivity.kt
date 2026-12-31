@@ -24,6 +24,7 @@ import com.bulut.cloudbot.ui.ThemeMode
 import com.bulut.cloudbot.knowledge.CatalogItem
 import com.bulut.cloudbot.vision.VisualReference
 import com.bulut.cloudbot.update.UpdatePhase
+import com.bulut.cloudbot.download.TransferService
 
 class MainActivity : Activity() {
     private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, QWEN }
@@ -58,6 +59,8 @@ class MainActivity : Activity() {
             ?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: when (intent.getStringExtra(OverlayService.EXTRA_PAGE)) {
                 "settings" -> Page.SETTINGS
                 "errors" -> Page.ERRORS
+                "qwen" -> Page.QWEN
+                "update" -> Page.UPDATE
                 else -> Page.HOME
             }
         awaitingOverlay = savedInstanceState?.getBoolean("awaitingOverlay") ?: false
@@ -109,7 +112,6 @@ class MainActivity : Activity() {
         super.onPause()
     }
     override fun onStop() {
-        if (page == Page.QWEN && cloudApp.qwenVision.state.busy) cloudApp.qwenVision.cancel()
         super.onStop()
     }
     override fun onDestroy() {
@@ -119,7 +121,6 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
     private fun navigate(destination: Page) {
-        if (page == Page.QWEN && destination != Page.QWEN) cloudApp.qwenVision.cancel()
         page = destination
         // Navigation changes the Activity's page only; panel launch is a separate action.
         render()
@@ -335,8 +336,8 @@ class MainActivity : Activity() {
         ui.add(panel,ui.text("Model yaklaşık 1,55 GB; APK dışında. İndirdikten sonra Hay Day açıkken buğday panelinden Başlat. Model oturum boyunca bellekte kalır."))
         ui.add(panel,ui.text(state.text,CloudTextStyle.CAPTION))
         if (!engine.supported) ui.add(panel,ui.text("Android 28+ ARM64 gereklidir."))
-        else if (state.busy) ui.add(panel,ui.button("Durdur",CloudKind.SECONDARY) { engine.cancel() })
-        else ui.add(panel,ui.button(if (engine.installed) "Modeli doğrula" else "Modeli indir") { engine.download() })
+        else if (state.busy) ui.add(panel,ui.button(if(engine.agentRunning) "Durdur" else "Duraklat",CloudKind.SECONDARY) { engine.cancel() })
+        else ui.add(panel,ui.button(if (engine.installed) "Modeli doğrula" else if(engine.partialAvailable) "İndirmeye devam et" else "Modeli indir") { engine.download();downloadNotifications() })
         if(state.result.isNotBlank()) ui.add(panel,ui.text(state.result))
         ui.add(shell.body,panel)
     }
@@ -693,6 +694,7 @@ class MainActivity : Activity() {
             val percent = (state.done*100/state.total).coerceIn(0,100)
             ui.add(card,ui.text(percent.toString() + "% • " + sizeLabel(state.done) + " / " + sizeLabel(state.total)))
         }
+        if(state.phase==UpdatePhase.DOWNLOADING && state.total>0) ui.add(card,ui.text("Hız: "+sizeLabel(state.bytesPerSecond)+"/sn • kalan: "+sizeLabel((state.total-state.done).coerceAtLeast(0))))
         val offer = state.offer
         if (offer != null) {
             ui.add(card,ui.text("Yeni sürüm: 0.1." + offer.build,CloudTextStyle.CAPTION))
@@ -701,15 +703,16 @@ class MainActivity : Activity() {
             offer.deltaUnavailable?.let { ui.add(card,ui.text("Delta yok: " + it.explanation,CloudTextStyle.CAPTION)) }
         }
         when (state.phase) {
-            UpdatePhase.OFFER, UpdatePhase.FAILURE -> {
+            UpdatePhase.OFFER, UpdatePhase.FAILURE, UpdatePhase.PAUSED -> {
                 if (offer != null) {
                     if (offer.delta != null)
-                        ui.add(card,ui.button("Delta güncellemesini indir") { updater.download(false) })
-                    ui.add(card,ui.button("Tam APK indir",CloudKind.SECONDARY) { updater.download(true) })
+                        ui.add(card,ui.button("Delta indir / devam et") { updater.download(false);downloadNotifications() })
+                    ui.add(card,ui.button("Tam APK indir / devam et",CloudKind.SECONDARY) { updater.download(true);downloadNotifications() })
                 }
                 ui.add(card,ui.button("Tekrar kontrol et",CloudKind.SECONDARY) { updater.check() })
                 ui.add(card,ui.button("GitHub erişim anahtarı",CloudKind.SECONDARY) { setUpdateCredential() })
             }
+            UpdatePhase.DOWNLOADING, UpdatePhase.PATCHING, UpdatePhase.VERIFYING -> ui.add(card,ui.button("Duraklat",CloudKind.SECONDARY) { updater.pause() })
             UpdatePhase.IDLE, UpdatePhase.CURRENT -> {
                 ui.add(card,ui.button("Güncellemeleri kontrol et") { updater.check() })
                 ui.add(card,ui.button("GitHub erişim anahtarı",CloudKind.SECONDARY) { setUpdateCredential() })
@@ -734,7 +737,7 @@ class MainActivity : Activity() {
             else -> Unit
         }
         ui.add(shell.body,card)
-        if (state.phase in setOf(UpdatePhase.IDLE,UpdatePhase.CURRENT,UpdatePhase.OFFER,UpdatePhase.FAILURE)) {
+        if (state.phase in setOf(UpdatePhase.IDLE,UpdatePhase.CURRENT,UpdatePhase.OFFER,UpdatePhase.FAILURE,UpdatePhase.PAUSED)) {
             ui.add(shell.body,ui.button("Kayıtlı GitHub anahtarını unut",CloudKind.SECONDARY) {
                 updater.credentials.clear()
                 render()
@@ -745,6 +748,14 @@ class MainActivity : Activity() {
             })
         }
         ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+    }
+
+    private fun downloadNotifications() {
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("download_notification_asked",false)) {
+            preferences.edit().putBoolean("download_notification_asked",true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),52)
+        }
     }
 
     private fun setUpdateCredential() {
