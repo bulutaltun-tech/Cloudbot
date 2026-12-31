@@ -1,0 +1,7 @@
+# Offline farm catalog v1
+
+Reviewed 2026-12-31. Community reference data, not an official game database. Factual records only: 39 crops, 49 manufactured products, 17 ingredient-only records, 49 production machine types, 121 ingredient links. Covers normal times for the first six production machine families, not every machine, animal, tree, event, reputation condition or mastery modifier. Ingredient-only records intentionally omit uncertain levels and durations. Quantities are input counts per production batch; batch output is not represented. English fallback names may differ from the game's Turkish localization.
+
+`python3 scripts/build_farm_catalog.py --check` validates referential integrity, seed values and diagnostic images. To regenerate after editing facts, run the script without --check and update SHA256 in FarmCatalog.kt; the CI also verifies APK asset bytes and digest.
+
+The two original geometric grayscale PNG fixtures are calibration-only, stored inside SQLite and loaded only for the explicit OpenCV diagnostic. No Hay Day artwork or copied screenshots are bundled. Use locally authorized cropped screenshots and the existing reference importer. The catalog exposes stable before/after references to the same seven-engine rule pipeline. No task or gesture is inferred from a recipe or level. Actual screen detection and test fixture execution on Android require physical device verification. The existing two-rule and ten-action session limits still apply. No background catalog scanning or model downloads.

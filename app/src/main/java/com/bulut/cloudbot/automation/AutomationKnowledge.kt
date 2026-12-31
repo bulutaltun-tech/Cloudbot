@@ -11,10 +11,7 @@ import org.json.JSONObject
  */
 class AutomationKnowledge(private val app: CloudBotApplication) {
     private val prefs = app.getSharedPreferences("automation_rules",Context.MODE_PRIVATE)
-    fun reference(id: String): VisualReference? =
-        app.farmKnowledge?.modules?.asSequence()?.flatMap { m ->
-            m.mechanics.asSequence().map { VisualReference(m.id,it) }
-        }?.firstOrNull { it.id == id && app.visualReferences.has(it) }
+    fun reference(id: String): VisualReference? = app.reference(id)
 
     fun rules(): List<VisualRule> {
         val rows = JSONArray(prefs.getString("rules","[]") ?: "[]")

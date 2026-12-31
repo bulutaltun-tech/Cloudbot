@@ -7,6 +7,7 @@ import com.bulut.cloudbot.diagnostics.ErrorJournal
 import kotlin.system.exitProcess
 import com.bulut.cloudbot.knowledge.FarmKnowledge
 import com.bulut.cloudbot.knowledge.FarmKnowledgeLoader
+import com.bulut.cloudbot.knowledge.FarmCatalog
 import com.bulut.cloudbot.vision.VisualReference
 import com.bulut.cloudbot.vision.VisualReferenceStore
 
@@ -25,13 +26,27 @@ class CloudBotApplication : Application() {
 
     val visualReferences by lazy { VisualReferenceStore(this) }
 
-    fun selectedVisualReference(): VisualReference? {
-        val id = visualReferences.selectedId() ?: return null
-        val catalog = farmKnowledge ?: return null
-        return catalog.modules.asSequence().flatMap { module ->
-            module.mechanics.asSequence().map { VisualReference(module.id,it) }
-        }.firstOrNull { it.id == id && visualReferences.has(it) }
+    val farmCatalog: FarmCatalog? by lazy {
+        try { FarmCatalog.load(this) }
+        catch (e: Exception) { errors.record(ErrorCode.KNOWLEDGE_FAILED,e); null }
     }
+
+    fun knownReference(moduleId: String, topic: String): VisualReference? {
+        if (moduleId == "catalog_products" || moduleId == "catalog_machines")
+            return farmCatalog?.reference(moduleId,topic)
+        val module = farmKnowledge?.module(moduleId) ?: return null
+        return if (topic in module.mechanics) VisualReference(moduleId,topic) else null
+    }
+
+    fun reference(id: String): VisualReference? {
+        val existing = farmKnowledge?.modules?.asSequence()?.flatMap { module ->
+            module.mechanics.asSequence().map { VisualReference(module.id,it) }
+        }?.firstOrNull { it.id == id }
+        return (existing ?: farmCatalog?.reference(id))?.takeIf { visualReferences.has(it) }
+    }
+
+    fun selectedVisualReference(): VisualReference? =
+        visualReferences.selectedId()?.let { reference(it) }
 
     val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
 

@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Strict UI gate
         run: python3 scripts/check_theme_gate.py
+      - name: Offline catalog integrity and seed checks
+        run: python3 scripts/build_farm_catalog.py --check
       - name: Binary delta round-trip tests
         run: python3 scripts/test_delta.py
       - uses: actions/setup-java@v4
@@ -59,6 +61,20 @@ jobs:
         env:
           CLOUDBOT_KEYSTORE_PASSWORD: ${{ secrets.CLOUDBOT_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify embedded offline catalog
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+          path = Path("app/src/main/assets/knowledge/farm_catalog_v1.sqlite")
+          data = path.read_bytes()
+          digest = hashlib.sha256(data).hexdigest()
+          assert digest in Path("app/src/main/java/com/bulut/cloudbot/knowledge/FarmCatalog.kt").read_text()
+          with ZipFile("app/build/outputs/apk/release/app-release.apk") as apk:
+              assert apk.read("assets/knowledge/farm_catalog_v1.sqlite") == data
+          print("Embedded SQLite catalog verified: " + digest)
+          PY
       - name: Verify and publish APK directly
         env:
           GH_TOKEN: ${{ github.token }}

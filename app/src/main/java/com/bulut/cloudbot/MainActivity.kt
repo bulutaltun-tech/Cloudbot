@@ -21,6 +21,7 @@ import com.bulut.cloudbot.ui.CloudTokens
 import com.bulut.cloudbot.ui.CloudUi
 import com.bulut.cloudbot.ui.CloudTextStyle
 import com.bulut.cloudbot.ui.ThemeMode
+import com.bulut.cloudbot.knowledge.CatalogItem
 import com.bulut.cloudbot.vision.VisualReference
 import com.bulut.cloudbot.update.UpdatePhase
 
@@ -310,6 +311,7 @@ class MainActivity : Activity() {
     private fun renderKnowledge(shell: CloudUi.Shell) {
         ui.add(shell.body,ui.text("Oyun bilgi kataloğu",CloudTextStyle.TITLE))
         ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+        ui.add(shell.body,ui.button("Ürünler, makineler ve tarifler",CloudKind.SECONDARY) { showFarmCatalog() })
         val catalog = (application as CloudBotApplication).farmKnowledge
         if (catalog == null) {
             ui.add(shell.body,ui.text("Katalog okunamadı. Hata günlüğünü kontrol et.",CloudTextStyle.CAPTION))
@@ -336,9 +338,69 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun validReference(moduleId: String,topic: String): VisualReference? {
-        val module = cloudApp.farmKnowledge?.module(moduleId) ?: return null
-        return if (topic in module.mechanics) VisualReference(moduleId,topic) else null
+    private fun validReference(moduleId: String,topic: String): VisualReference? =
+        cloudApp.knownReference(moduleId,topic)
+
+    private fun showFarmCatalog() {
+        val db = cloudApp.farmCatalog
+        if (db == null) {
+            ui.dialog("Ürün ve tarif kataloğu","Katalog okunamadı; hata günlüğünü kontrol et.",emptyList())
+            return
+        }
+        val groups = listOf("crop" to "Tarla ürünleri","machine" to "Makineler",
+            "manufactured" to "Üretim tarifleri","ingredient" to "Diğer malzemeler")
+        val options = groups.map { (kind,label) ->
+            val items = db.items.filter { it.kind == kind }
+            "$label (${items.size})" to {
+                if (kind == "manufactured") {
+                    val machines = items.groupBy { it.machineId }
+                    ui.dialog(label,"Makine seç.",machines.map { (id,products) ->
+                        (id?.let { db.item(it)?.name } ?: "Diğer") to { showCatalogItems(label,products) }
+                    })
+                } else showCatalogItems(label,items)
+            }
+        } + ("OpenCV test görsellerini doğrula" to { testCatalogCalibration() })
+        ui.dialog("Çevrimdışı ürün kataloğu","Topluluk kaynaklarından araştırılan normal süreler. Seviye erişim garantisi değildir. Eksik tarifler tamamlanmış sayılmaz. Oyun görsellerini kendi kırptığın izinli materyallerden ekleyebilirsin.",options)
+    }
+
+    private fun showCatalogItems(title: String,items: List<CatalogItem>) {
+        ui.dialog(title,"Bir kayıt seç.",items.map { item ->
+            (item.name + (item.level?.let { " • Sv. $it" } ?: "")) to { showCatalogItem(item) }
+        })
+    }
+
+    private fun showCatalogItem(item: CatalogItem) {
+        val db = cloudApp.farmCatalog ?: return
+        val details = mutableListOf(
+            "Seviye: " + (item.level?.toString() ?: "Doğrulanmadı"),
+            "Normal süre: " + (item.minutes?.let { "$it dakika" } ?: "Belirtilmedi")
+        )
+        item.machineId?.let { details.add("Makine: " + (db.item(it)?.name ?: it)) }
+        if (item.kind == "manufactured") {
+            details.add(if (item.recipeComplete) "Malzemeler:" else "Tarif henüz doğrulanmadı.")
+            db.ingredients(item.id).forEach { ingredient ->
+                details.add("${ingredient.quantity} × " + (db.item(ingredient.itemId)?.name ?: ingredient.itemId))
+            }
+            db.ingredients(item.id).map { it.source }.distinct().forEach { details.add("Tarif kaynağı: $it") }
+        }
+        details.add("Kaynak: " + item.source)
+        val options = item.references().map { ref ->
+            val name = if (ref.topic.endsWith(":before")) "Başlangıç görseli" else "Sonuç görseli"
+            (name + if (cloudApp.visualReferences.has(ref)) " • Yerel görsel var" else " • Eksik") to { showReference(ref) }
+        }
+        ui.dialog(item.name,details.joinToString("\n"),options)
+    }
+
+    private fun testCatalogCalibration() {
+        cloudApp.visualReferences.worker.execute {
+            val verified = try { com.bulut.cloudbot.vision.CatalogCalibration.verify(this) }
+            catch (e: Exception) { errors.record(ErrorCode.VISION_FAILED,e); false }
+            catch (e: LinkageError) { errors.record(ErrorCode.VISION_FAILED,e); false }
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing)
+                    ui.dialog("OpenCV tanılama",if (verified) "Özgün test şekli beklenen konumda bulundu. Bu, oyun nesnesi tanıma testi değildir." else "Tanılama başarısız; hata günlüğünü kontrol et.",emptyList())
+            }
+        }
     }
 
     private fun renderVisualLibrary(shell: CloudUi.Shell) {
@@ -349,6 +411,7 @@ class MainActivity : Activity() {
             ui.add(shell.body,ui.text("Bilgi kataloğu okunamadı.",CloudTextStyle.CAPTION))
             return
         }
+        ui.add(shell.body,ui.button("Ürün ve makine görselleri",CloudKind.SECONDARY) { showFarmCatalog() })
         val automation = com.bulut.cloudbot.automation.AutomationKnowledge(cloudApp)
         val ruleCard = ui.card()
         ui.add(ruleCard,ui.text("Görev kuralları",CloudTextStyle.SUBTITLE))
