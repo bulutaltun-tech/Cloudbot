@@ -214,14 +214,14 @@ class OverlayService : Service() {
         val status = when {
             controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
             !CloudAccessService.connected -> "Erişilebilirlik izni gerekli • Ayarlar"
-            controls.state == AutomationControls.State.RUNNING -> if (taskRunner.running) "Görev motoru aktif" else "Dokunma oturumu açık"
+            controls.state == AutomationControls.State.RUNNING -> if (taskRunner.running) "Qwen ana motor aktif" else "Qwen bekliyor"
             controls.state == AutomationControls.State.PAUSED -> "Dokunma duraklatıldı"
             else -> "Dokunma hazır\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
         val view = if (panel) ui.wheatPanel(status,
             if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
             controls.canStart && CloudAccessService.connected,controls.canPause,controls.canStop,
-            { performControl { controls.startOrResume() } },
+            { performControl(true) { controls.startOrResume() } },
             { performControl { controls.pause() } },
             { performControl { controls.stop() } },
             { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() },
@@ -562,7 +562,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun performControl(action: () -> Boolean) {
+    private fun performControl(startAgent: Boolean = false, action: () -> Boolean) {
         taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null
@@ -578,7 +578,10 @@ class OverlayService : Service() {
             controlError = true
             errors.record(ErrorCode.DECISION_FAILED,e)
         }
-        safelyShow(true)
+        if (startAgent && !controlError && controls.state == AutomationControls.State.RUNNING) {
+            safelyShow(false)
+            if (!closing) taskRunner.start()
+        } else safelyShow(true)
     }
 
     private fun pageIntent(page: String) = Intent(this,MainActivity::class.java)

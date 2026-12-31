@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch only the pinned MIT CPU mtmd inference runtime; no chat/server binaries or weights."""
+"""Fetch only the pinned MIT CPU multimodal resident runtime; UI disabled at launch, no model weights."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -10,7 +10,7 @@ import urllib.request
 URL = "https://github.com/ggml-org/llama.cpp/releases/download/b13875/llama-b13875-bin-android-arm64.tar.gz"
 SHA = "97b6b3a627514c4d4c10fa4c31c2b1c4d7ae527f659fa332e12cc063f892176e"
 PREFIX = "llama-b13875/"
-FILES = ["llama-mtmd-cli", "libllama-common.so", "libmtmd.so", "libllama.so", "libggml.so", "libggml-base.so",
+FILES = ["llama-server", "libllama-server-impl.so", "libllama-common.so", "libmtmd.so", "libllama.so", "libggml.so", "libggml-base.so",
          "libggml-cpu-android_armv8.0_1.so", "libggml-cpu-android_armv8.2_1.so",
          "libggml-cpu-android_armv8.2_2.so", "libggml-cpu-android_armv8.6_1.so",
          "libggml-cpu-android_armv9.0_1.so", "libggml-cpu-android_armv9.2_1.so",
@@ -38,7 +38,7 @@ def prepare(root, archive=None):
         for name in FILES+["LICENSE"]:
             entry=t.getmember(PREFIX+name)
             if not entry.isfile(): raise ValueError("Invalid runtime archive member")
-            dest=assets/"llama-cpp-MIT.txt" if name=="LICENSE" else libs/("libcloudbot_qwen.so" if name=="llama-mtmd-cli" else name)
+            dest=assets/"llama-cpp-MIT.txt" if name=="LICENSE" else libs/("libcloudbot_qwen.so" if name=="llama-server" else name)
             with t.extractfile(entry) as inp,dest.open("wb") as out:
                 shutil.copyfileobj(inp,out)
     print("Verified ARM64 Qwen inference runtime installed; no model weights in APK")

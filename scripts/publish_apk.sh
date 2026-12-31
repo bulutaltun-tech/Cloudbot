@@ -37,15 +37,23 @@ else
     for build in $prior; do
         work="$(mktemp -d)"
         delta="update-assets/CloudBot-$build-$GITHUB_RUN_NUMBER.delta"
-        if gh release download "v0.1.$build" --repo "$GITHUB_REPOSITORY" --pattern CloudBot.apk --dir "$work" &&
+        echo "Preparing direct delta from v0.1.$build"
+        downloaded=false
+        for attempt in 1 2 3; do
+            if gh release download "v0.1.$build" --repo "$GITHUB_REPOSITORY" --pattern CloudBot.apk --dir "$work" --clobber; then downloaded=true; break; fi
+            sleep 2
+        done
+        if [[ "$downloaded" == true ]] &&
             "$tools/apksigner" verify --print-certs "$work/CloudBot.apk" > "$work/signature.txt" &&
             grep -Fxq "Signer #1 certificate SHA-256 digest: $CLOUDBOT_SIGNER_SHA256" "$work/signature.txt" &&
             python3 scripts/delta.py create "$work/CloudBot.apk" CloudBot.apk "$delta" &&
-            [[ "$(stat -c %s "$delta")" -lt $(( $(stat -c %s CloudBot.apk) * 9 / 10 )) ]] &&
             python3 scripts/delta.py apply "$work/CloudBot.apk" "$delta" "$work/rebuilt.apk" &&
             cmp -s CloudBot.apk "$work/rebuilt.apk" &&
             "$tools/apksigner" verify "$work/rebuilt.apk"; then
-            echo "Verified delta v0.1.$build -> $version: $(stat -c %s "$delta") bytes"
+            echo "Verified delta v0.1.$build -> $version: $(stat -c %s "$delta") bytes; APK: $(stat -c %s CloudBot.apk) bytes"
+            if [[ "$(stat -c %s "$delta")" -ge "$(stat -c %s CloudBot.apk)" ]]; then
+                echo "::warning::Verified patch is not smaller than APK; updater will offer full APK."
+            fi
         else
             rm -f "$delta"
             echo "::warning::No usable delta from v0.1.$build; full APK available."

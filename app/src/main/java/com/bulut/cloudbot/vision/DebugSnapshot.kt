@@ -10,7 +10,8 @@ data class DebugSnapshot(
     val objects: List<SceneObject> = emptyList(),
     val rois: Map<HudKind,Region> = emptyMap(),
     val rawCounters: List<HudReading> = emptyList(),
-    val confirmedCounters: List<HudReading> = emptyList()
+    val confirmedCounters: List<HudReading> = emptyList(),
+    val geometry: com.bulut.cloudbot.capture.CaptureGeometry? = null
 ) {
     fun release() { if (!bitmap.isRecycled) bitmap.recycle() }
 
@@ -24,7 +25,7 @@ data class DebugSnapshot(
                 val image = if (w == src.width && h == src.height)
                     src.copy(Bitmap.Config.ARGB_8888,false)
                 else Bitmap.createScaledBitmap(src,w,h,true)
-                image?.let { DebugSnapshot(it,src.width,src.height) }
+                image?.let { DebugSnapshot(it,src.width,src.height,geometry=frame.geometry) }
             } catch (_: OutOfMemoryError) { null }
             catch (_: RuntimeException) { null }
         }
