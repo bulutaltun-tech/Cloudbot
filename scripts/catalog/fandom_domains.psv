@@ -1,0 +1,177 @@
+farm_animal|Chicken|1|-|Animals
+farm_animal|Cow|6|-|Animals
+farm_animal|Pig|10|-|Animals
+farm_animal|Sheep|16|-|Animals
+farm_animal|Lamb|25|-|Animals
+farm_animal|Fish|27|-|Animals
+farm_animal|Mussel|27|-|Animals
+farm_animal|Goat|32|-|Animals
+farm_animal|Honey Bee|39|-|Animals
+farm_animal|Lobster|44|-|Animals
+farm_animal|Duck|50|-|Animals
+farm_animal|Squirrel|62|-|Animals
+pet|Blue peacock|20|-|Animals
+pet|Brown peacock|20|-|Animals
+pet|White peacock|20|-|Animals
+pet|Plate-billed mountain toucan|20|-|Animals
+pet|Keel-billed toucan|20|-|Animals
+pet|Toco toucan|20|-|Animals
+pet|Major Mitchell's Cockatoo|20|-|Animals
+pet|Sulphur crested cockatoo|20|-|Animals
+pet|Rose-breasted cockatoo|20|-|Animals
+pet|Dalmatian pelican|20|-|Animals
+pet|Brown pelican|20|-|Animals
+pet|Australian pelican|20|-|Animals
+pet|Capped Heron|20|-|Animals
+pet|Tricolored Heron|20|-|Animals
+pet|Agami Heron|20|-|Animals
+pet|Andean Flamingo|20|-|Animals
+pet|American Flamingo|20|-|Animals
+pet|Greater Flamingo|20|-|Animals
+pet|Black Swan|20|-|Animals
+pet|Black-necked Swan|20|-|Animals
+pet|Whooper Swan|20|-|Animals
+pet|Scarlet Macaw|20|-|Animals
+pet|Hyacinth Macaw|20|-|Animals
+pet|Blue-and-Gold Macaw|20|-|Animals
+pet|Retriever|20|-|Animals
+pet|Tabby cat|21|-|Animals
+pet|Pinscher|22|-|Animals
+pet|Calico cat|23|-|Animals
+pet|Husky|24|-|Animals
+pet|Malamute|25|-|Animals
+pet|Bay horse|27|-|Animals
+pet|Hound|30|-|Animals
+pet|Tuxedo cat|31|-|Animals
+pet|White bunny|31|-|Animals
+pet|Huacaya Alpaca|34|-|Animals
+pet|Huacaya Cria|34|-|Animals
+pet|Suri Cria|34|-|Animals
+pet|Andalusian horse|40|-|Animals
+pet|Husky Puppy|40|-|Animals
+pet|Brown Hedgehog|40|-|Animals
+pet|Fluffy bunny|41|-|Animals
+pet|Provence donkey|43|-|Animals
+pet|Suri Alpaca|44|-|Animals
+pet|Lipizzaner horse|48|-|Animals
+pet|Tabby Kitten|49|-|Animals
+pet|Palomino horse|50|-|Animals
+pet|Pinto horse|50|-|Animals
+pet|Retriever puppy|50|-|Animals
+pet|Black bunny|50|-|Animals
+pet|Shetland Pony|50|-|Animals
+pet|Pinscher puppy|50|-|Animals
+pet|Malamute Puppy|50|-|Animals
+pet|Anatolian donkey|52|-|Animals
+pet|Fjord Pony|52|-|Animals
+pet|Hound puppy|54|-|Animals
+pet|Andalusian donkey|55|-|Animals
+pet|Brown Hoglet|55|-|Animals
+pet|Calico kitten|56|-|Animals
+pet|Tuxedo kitten|60|-|Animals
+pet|Teddy Guinea Pig|60|-|Animals
+pet|Appaloosa Horse|61|-|Animals
+pet|Sheba Guinea Pig|64|-|Animals
+pet|Silkie Guinea Pig|71|-|Animals
+pet|Blue Hedgehog|84|-|Animals
+pet|Blue Hoglet|90|-|Animals
+pet|Apricot Hedgehog|120|-|Animals
+pet|Apricot Hoglet|130|-|Animals
+sanctuary|Brown elephant|-|-|Animals
+sanctuary|Brown elephant calf|-|-|Animals
+sanctuary|Gray elephant|-|-|Animals
+sanctuary|Gray elephant calf|-|-|Animals
+sanctuary|Beige giraffe|-|-|Animals
+sanctuary|Beige giraffe calf|-|-|Animals
+sanctuary|Yellow giraffe|-|-|Animals
+sanctuary|Yellow giraffe calf|-|-|Animals
+sanctuary|Brown hippo|-|-|Animals
+sanctuary|Brown hippo calf|-|-|Animals
+sanctuary|Gray Hippo|-|-|Animals
+sanctuary|Gray hippo calf|-|-|Animals
+sanctuary|Cowlick zebra|-|-|Animals
+sanctuary|Mohawk zebra|-|-|Animals
+sanctuary|Brown Baby Zebra|-|-|Animals
+sanctuary|Gray Baby Zebra|-|-|Animals
+sanctuary|Silverback Gorilla|-|-|Animals
+sanctuary|Brown Gorilla|-|-|Animals
+sanctuary|Gray baby gorilla|-|-|Animals
+sanctuary|Brown baby gorilla|-|-|Animals
+sanctuary|Gray reindeer|-|-|Animals
+sanctuary|Gray reindeer calf|-|-|Animals
+sanctuary|Brown reindeer|-|-|Animals
+sanctuary|Brown reindeer calf|-|-|Animals
+sanctuary|White arctic fox|-|-|Animals
+sanctuary|Brown arctic fox|-|-|Animals
+sanctuary|White arctic fox cub|-|-|Animals
+sanctuary|Brown arctic fox cub|-|-|Animals
+sanctuary|Yellow cheetah|-|-|Animals
+sanctuary|Orange cheetah|-|-|Animals
+sanctuary|Yellow cheetah cub|-|-|Animals
+sanctuary|Orange cheetah cub|-|-|Animals
+sanctuary|Gray walrus|-|-|Animals
+sanctuary|Brown walrus|-|-|Animals
+sanctuary|Gray walrus calf|-|-|Animals
+sanctuary|Brown walrus calf|-|-|Animals
+sanctuary|Red meerkat|-|-|Animals
+sanctuary|Brown meerkat|-|-|Animals
+sanctuary|Red meerkat cub|-|-|Animals
+sanctuary|Brown meerkat cub|-|-|Animals
+sanctuary|Blue penguin|-|-|Animals
+sanctuary|Gray penguin|-|-|Animals
+sanctuary|Blue penguin chick|-|-|Animals
+sanctuary|Gray penguin chick|-|-|Animals
+sanctuary|Gray ostrich|-|-|Animals
+sanctuary|Brown ostrich|-|-|Animals
+sanctuary|Gray ostrich chick|-|-|Animals
+sanctuary|Brown ostrich chick|-|-|Animals
+sanctuary|Brown capybara|-|-|Animals
+sanctuary|Red capybara|-|-|Animals
+sanctuary|Brown capybara pup|-|-|Animals
+sanctuary|Red capybara pup|-|-|Animals
+sanctuary|Giant panda|-|-|Animals
+sanctuary|Brown panda|-|-|Animals
+sanctuary|Giant panda cub|-|-|Animals
+sanctuary|Brown panda cub|-|-|Animals
+sanctuary|Black rhino|-|-|Animals
+sanctuary|Indian rhino|-|-|Animals
+town_building|Grocery store|34|1|Service_Buildings
+town_building|Cinema|34|2|Service_Buildings
+town_building|Diner|34|3|Service_Buildings
+town_building|Bed and breakfast|34|5|Service_Buildings
+town_building|Spa|34|9|Service_Buildings
+town_building|Gift shop|34|11|Service_Buildings
+town_building|Beach café|34|13|Service_Buildings
+event|Crop yield bonus|9|-|Events
+event|Crop growth boost|9|-|Events
+event|Tree and bush growth boost|9|-|Events
+event|Farm production boost|9|-|Events
+event|Fishing production boost|9|-|Events
+event|Riverboat bonus|9|-|Events
+event|Spin the Wheel bonus|9|-|Events
+event|Truck bonus|9|-|Events
+event|Town visitor bonus|9|-|Events
+event|Farm visitor bonus|9|-|Events
+event|Yard Sale|9|-|Events
+event|Farm Pass Point Event|9|-|Events
+event|Mystery Box Bonanza|9|-|Events
+event|Feeding Pets|9|-|Events
+event|Animal feed event|9|-|Events
+event|Caretaker event|9|-|Events
+event|Task Event|9|-|Events
+event|County Fair|9|-|Events
+event|Design Festival|9|-|Events
+event|Tiny Trail|9|-|Events
+area|Fishing Lake|27|-|Fishing_Lake
+area|Town|34|-|Town
+area|Sanctuary|34|3|Town
+town_visitor|The Actress|34|-|Town_Visitors
+town_visitor|The Cowboy|34|-|Town_Visitors
+town_visitor|The Dancer|34|-|Town_Visitors
+town_visitor|The Grand Master|34|-|Town_Visitors
+town_visitor|The Lady|34|-|Town_Visitors
+town_visitor|The Local|34|-|Town_Visitors
+town_visitor|The Mechanic|34|-|Town_Visitors
+town_visitor|The Salesman|34|-|Town_Visitors
+town_visitor|The Strongman|34|-|Town_Visitors
+town_visitor|The Teacher|34|-|Town_Visitors

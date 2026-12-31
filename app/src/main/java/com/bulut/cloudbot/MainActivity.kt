@@ -361,8 +361,32 @@ class MainActivity : Activity() {
                     })
                 } else showCatalogItems(label,items)
             }
-        } + ("OpenCV test görsellerini doğrula" to { testCatalogCalibration() })
+        } + listOf(
+            "Hayvanlar, kasaba, balıkçılık ve etkinlikler" to { showCatalogDomains() },
+            "OpenCV test görsellerini doğrula" to { testCatalogCalibration() })
         ui.dialog("Çevrimdışı ürün kataloğu","Topluluk kaynaklarından araştırılan normal süreler ve azami satış fiyatları. Seviye erişim garantisi değildir. Stoklar elle girilir; eski kayıtlar bilinmiyor sayılır. Eksik tarifler tamamlanmış sayılmaz.",options)
+    }
+
+    private fun showCatalogDomains() {
+        val db = cloudApp.farmCatalog ?: return
+        val groups = listOf("farm_animal" to "Çiftlik hayvanları", "pet" to "Evcil hayvanlar",
+            "sanctuary" to "Koruma alanı", "town_building" to "Kasaba hizmet binaları",
+            "area" to "Bölgeler", "event" to "Etkinlik türleri", "fish_species" to "Balık türleri", "town_visitor" to "Kasaba ziyaretçileri")
+        ui.dialog("Oyun bilgileri", "Yalnızca doğrulanmış statik bilgiler; güncel etkinlik takvimi değildir.", groups.map { (kind, label) ->
+            val entries = db.domains.filter { it.category == kind }
+            "$label (${entries.size})" to {
+                ui.dialog(label, "Bir kayıt seç.", entries.map { entry ->
+                    entry.name to {
+                        val details = mutableListOf<String>()
+                        entry.level?.let { details.add("Bölge veya erişim seviyesi: $it") }
+                        entry.reputationLevel?.let { details.add("İtibar seviyesi: $it") }
+                        entry.facts.forEach { fact -> details.add("${fact.field}: ${fact.value} ${fact.unit}") }
+                        details.add("Kaynak: ${entry.source}")
+                        ui.dialog(entry.name,details.joinToString("\n"),emptyList())
+                    }
+                })
+            }
+        })
     }
 
     private fun showCatalogItems(title: String,items: List<CatalogItem>) {
@@ -377,6 +401,10 @@ class MainActivity : Activity() {
             "Seviye: " + (item.level?.toString() ?: "Doğrulanmadı"),
             "Normal süre: " + (item.minutes?.let { "$it dakika" } ?: if (item.productionSeconds == 0) "Anlık" else "Belirtilmedi")
         )
+        item.masteredSeconds?.let { details.add("Ustalık süresi: ${it / 60} dakika") }
+        item.masterySource?.let { details.add("Ustalık kaynağı: $it") }
+        item.feedServings?.let { details.add("Besleme porsiyonu: $it") }
+        item.batchSource?.let { details.add("Çıktı kaynağı: $it") }
         item.machineId?.let { details.add("Makine: " + (db.item(it)?.name ?: it)) }
         item.buildCoins?.let { details.add("İlk makine maliyeti: $it altın") }
         item.unitPrice?.let { details.add(if (it == 0) "Yol kenarı dükkânında satılmaz" else "Azami tek ürün fiyatı: $it altın") }
@@ -396,7 +424,7 @@ class MainActivity : Activity() {
                 "${r.quantity} × " + (db.item(r.itemId)?.name ?: r.itemId)
             })
         }
-        if (item.kind == "manufactured") details.add("Parti çıktısı: " + (item.batchOutput?.toString() ?: "Bilinmiyor"))
+        if (item.kind == "manufactured" || item.kind == "crop") details.add("Parti çıktısı: " + (item.batchOutput?.toString() ?: "Bilinmiyor"))
         val inventory = try { cloudApp.inventory.snapshot() } catch (e: Exception) {
             errors.record(ErrorCode.KNOWLEDGE_FAILED,e); emptyMap()
         }

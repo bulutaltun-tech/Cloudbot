@@ -13,7 +13,9 @@ data class CatalogItem(
     val unitPrice: Int? = null, val xpMin: Int? = null, val xpMax: Int? = null,
     val productionSeconds: Int? = null, val buildSeconds: Int? = null,
     val origin: String? = null, val reputationLevel: Int? = null, val wikiName: String? = null,
-    val price10Source: String? = null, val footprint: String? = null
+    val price10Source: String? = null, val footprint: String? = null,
+    val masteredSeconds: Int? = null, val masterySource: String? = null,
+    val batchSource: String? = null, val feedServings: Int? = null
 ) {
     val moduleId: String get() = if (kind == "machine") "catalog_machines" else "catalog_products"
     fun references(): List<VisualReference> = listOf("before","after").map {
@@ -25,12 +27,17 @@ data class CatalogIngredient(val itemId: String, val quantity: Int, val source: 
 data class CatalogAcquisition(val optionGroup: Int, val itemId: String, val quantity: Int)
 data class CatalogMachineInstance(val ordinal: Int, val level: Int, val cost: Int?)
 
+data class CatalogDomainFact(val field: String, val value: String, val unit: String, val source: String)
+data class CatalogDomain(val id: String, val category: String, val name: String,
+    val level: Int?, val reputationLevel: Int?, val source: String, val facts: List<CatalogDomainFact>)
+
 /** Compact immutable index; no network, no ongoing polling or image decoding. */
 class FarmCatalog private constructor(
     val items: List<CatalogItem>,
     private val recipes: Map<String,List<CatalogIngredient>>,
     private val acquisition: Map<String,List<CatalogAcquisition>>,
-    private val instances: Map<String,List<CatalogMachineInstance>>
+    private val instances: Map<String,List<CatalogMachineInstance>>,
+    val domains: List<CatalogDomain>
 ) {
     private val byId = items.associateBy { it.id }
     private val refById by lazy { items.flatMap { it.references() }.associateBy { it.id } }
@@ -55,8 +62,8 @@ class FarmCatalog private constructor(
 
     companion object {
         private fun android.database.Cursor.intOrNull(index: Int): Int? = if (isNull(index)) null else getInt(index)
-        private const val ASSET = "knowledge/farm_catalog_v3.sqlite"
-        private const val SHA256 = "d313f18d7752fe5eaa7438899c38cb42fabe50d554dc82b5273cbd7d43f72ed9"
+        private const val ASSET = "knowledge/farm_catalog_v4.sqlite"
+        private const val SHA256 = "ba0e2ce1e8c02e0d4d52408f135111540e4204cd0709a973ffefc381f9cb00d9"
         private fun digest(file: File): String {
             val sha = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -72,7 +79,7 @@ class FarmCatalog private constructor(
 
         @Synchronized
         private fun database(context: Context): SQLiteDatabase {
-            val file = File(context.noBackupFilesDir,"farm_catalog_v3.sqlite")
+            val file = File(context.noBackupFilesDir,"farm_catalog_v4.sqlite")
             if (!file.isFile || digest(file) != SHA256) {
                 val staging = File.createTempFile("farm_catalog_", ".tmp", context.noBackupFilesDir)
                 try {
@@ -91,13 +98,15 @@ class FarmCatalog private constructor(
             val recipes = mutableMapOf<String,MutableList<CatalogIngredient>>()
             val acquisition = mutableMapOf<String,MutableList<CatalogAcquisition>>()
             val instances = mutableMapOf<String,MutableList<CatalogMachineInstance>>()
+            val domains = mutableListOf<CatalogDomain>()
+            val domainFacts = mutableMapOf<String,MutableList<CatalogDomainFact>>()
             database(context).use { db ->
-                check(db.version == 3)
+                check(db.version == 4)
                 db.rawQuery("SELECT m.id,m.name,m.level,s.url,m.build_coins,m.build_seconds,m.xp,m.footprint FROM machine m JOIN source s ON s.id=m.source_id ORDER BY m.level,m.id",null).use { c ->
                     while (c.moveToNext()) items.add(CatalogItem(c.getString(0),c.getString(1),"machine",null,c.getInt(2),null,false,c.getString(3),buildCoins = c.intOrNull(4),
                         buildSeconds = c.intOrNull(5), xpMin = c.intOrNull(6), xpMax = c.intOrNull(6), footprint = c.getString(7)))
                 }
-                db.rawQuery("SELECT p.id,p.name,p.kind,p.machine_id,p.level,p.minutes,p.recipe_complete,s.url,p.price10,p.batch_output,p.unit_price,p.xp_min,p.xp_max,p.production_seconds,p.origin,p.reputation_level,p.wiki_name,t.url FROM product p JOIN source s ON s.id=p.source_id LEFT JOIN source t ON t.id=p.price10_source ORDER BY p.level,p.id",null).use { c ->
+                db.rawQuery("SELECT p.id,p.name,p.kind,p.machine_id,p.level,p.minutes,p.recipe_complete,s.url,p.price10,p.batch_output,p.unit_price,p.xp_min,p.xp_max,p.production_seconds,p.origin,p.reputation_level,p.wiki_name,t.url,p.mastered_seconds,u.url,v.url,p.feed_servings FROM product p JOIN source s ON s.id=p.source_id LEFT JOIN source t ON t.id=p.price10_source LEFT JOIN source u ON u.id=p.mastery_source LEFT JOIN source v ON v.id=p.batch_source ORDER BY p.level,p.id",null).use { c ->
                     while (c.moveToNext()) items.add(CatalogItem(c.getString(0),c.getString(1),c.getString(2),
                         if (c.isNull(3)) null else c.getString(3),
                         if (c.isNull(4)) null else c.getInt(4),
@@ -105,7 +114,8 @@ class FarmCatalog private constructor(
                         if (c.isNull(8)) null else c.getInt(8),
                         c.intOrNull(9), unitPrice = c.intOrNull(10), xpMin = c.intOrNull(11),
                         xpMax = c.intOrNull(12), productionSeconds = c.intOrNull(13), origin = c.getString(14),
-                        reputationLevel = c.intOrNull(15), wikiName = c.getString(16), price10Source = c.getString(17)))
+                        reputationLevel = c.intOrNull(15), wikiName = c.getString(16), price10Source = c.getString(17), masteredSeconds = c.intOrNull(18),
+                        masterySource = c.getString(19), batchSource = c.getString(20), feedServings = c.intOrNull(21)))
                 }
                 db.rawQuery("SELECT i.product_id,i.ingredient_id,i.quantity,s.url FROM ingredient i JOIN source s ON s.id=i.source_id ORDER BY i.product_id,i.ingredient_id",null).use { c ->
                     while (c.moveToNext()) recipes.getOrPut(c.getString(0)) { mutableListOf() }
@@ -119,9 +129,16 @@ class FarmCatalog private constructor(
                     while (c.moveToNext()) instances.getOrPut(c.getString(0)) { mutableListOf() }
                         .add(CatalogMachineInstance(c.getInt(1),c.getInt(2),c.intOrNull(3)))
                 }
+                db.rawQuery("SELECT f.entry_id,f.field,f.value,f.unit,s.url FROM domain_fact f JOIN source s ON s.id=f.source_id ORDER BY f.field",null).use { c ->
+                    while (c.moveToNext()) domainFacts.getOrPut(c.getString(0)) { mutableListOf() }
+                        .add(CatalogDomainFact(c.getString(1),c.getString(2),c.getString(3),c.getString(4)))
+                }
+                db.rawQuery("SELECT d.id,d.category,d.name,d.level,d.reputation_level,s.url FROM domain_entry d JOIN source s ON s.id=d.source_id ORDER BY d.category,d.level,d.name",null).use { c ->
+                    while (c.moveToNext()) domains.add(CatalogDomain(c.getString(0),c.getString(1),c.getString(2),c.intOrNull(3),c.intOrNull(4),c.getString(5),domainFacts[c.getString(0)].orEmpty()))
+                }
             }
             check(items.isNotEmpty() && items.map { it.id }.distinct().size == items.size)
-            return FarmCatalog(items,recipes,acquisition,instances)
+            return FarmCatalog(items,recipes,acquisition,instances,domains)
         }
 
         /** Original diagnostic patterns. Never exposed as actionable VisualReferences. */
