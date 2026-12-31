@@ -70,7 +70,7 @@ internal fun repeatedFieldPatches(input: List<Region>): List<Region> {
         return !sameObject(a,b) && a.width.toDouble()/b.width in .75..1.34 &&
             a.height.toDouble()/b.height in .75..1.34 &&
             dx <= a.width*3.0 && dy <= a.height*3.0 &&
-            (dx >= a.width*.55 || dy >= a.height*.55)
+            (dx >= a.width*.45 || dy >= a.height*.45)
     }
     return patches.filter { a -> patches.count { b -> similar(a,b) } >= 2 }
 }
