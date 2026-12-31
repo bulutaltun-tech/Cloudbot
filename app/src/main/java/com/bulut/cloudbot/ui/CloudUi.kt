@@ -183,6 +183,36 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         }
         activity.setContentView(shell.root); shell.root.requestApplyInsets()
     }
+    /** Minimal recovery UI intentionally avoids custom icons and drawable factories. */
+    fun recoveryScreen(activity: Activity,report: String,copy: () -> Unit,retry: () -> Unit) {
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.background)
+            setPadding(dp(20),dp(20),dp(20),dp(20))
+        }
+        fun plainText(message: String, size: Float) = TextView(activity).apply {
+            text = message
+            textSize = size
+            setTextColor(palette.text)
+            setPadding(0,dp(8),0,dp(8))
+        }
+        content.addView(plainText("CloudBot — Kurtarma",24f))
+        content.addView(plainText("Önceki açılışta hata kaydedildi. Panel otomatik başlatılmadı. Hata kaydını kopyalayıp paylaşabilirsin.",15f))
+        content.addView(Button(activity).apply { text = "Hata kaydını kopyala"; setOnClickListener { copy() } })
+        content.addView(Button(activity).apply { text = "Normal ekrana dön"; setOnClickListener { retry() } })
+        content.addView(plainText(report,13f).apply { setTextIsSelectable(true) })
+        val scroll = ScrollView(activity).apply { addView(content); isFillViewport = true }
+        if (Build.VERSION.SDK_INT >= 30) {
+            scroll.setOnApplyWindowInsetsListener { v,i ->
+                val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+                i
+            }
+        }
+        activity.setContentView(scroll)
+        scroll.requestApplyInsets()
+    }
+
     fun updateCredentialDialog(onSave: (String,Boolean) -> Unit) {
         val d = Dialog(ctx)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)

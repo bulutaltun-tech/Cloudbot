@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
+    private var startupRecovery = false
+    private var panelLaunchPending = false
     private var awaitingOverlay = false
     private var attemptedLaunch = false
     private var resumed = false
@@ -64,7 +66,10 @@ class MainActivity : Activity() {
         }
         ui = CloudUi(this,dark)
         cloudApp.updates.addListener(updateChanged)
-        render()
+        val priorCrash = runCatching { errors.read().firstOrNull { it.code == ErrorCode.APP_CRASH } }.getOrNull()
+        if (priorCrash != null && priorCrash.timeMillis > preferences.getLong("recovered_crash_at",0L)) {
+            showStartupRecovery()
+        } else render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("page",page.name)
@@ -80,6 +85,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (startupRecovery) return
         if (notificationPending) {
             notificationPending = false
             window.decorView.post { if (resumed && !isFinishing && !isDestroyed) startPanelService() }
@@ -109,7 +115,7 @@ class MainActivity : Activity() {
         else render()
     }
     private fun requestOverlay() {
-        if (Settings.canDrawOverlays(this)) { launchPanel(); return }
+        if (Settings.canDrawOverlays(this)) { page = Page.HOME; launchPanel(); return }
         try {
             page = Page.HOME
             attemptedLaunch = true
@@ -144,15 +150,81 @@ class MainActivity : Activity() {
     private fun startPanelService() {
         if (!resumed) { notificationPending = true; return }
         if (!Settings.canDrawOverlays(this)) { render(); return }
+        if (panelLaunchPending || startupRecovery) return
+        panelLaunchPending = true
         try {
+            getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE).edit().putBoolean(OverlayService.FAILED,false).apply()
             val service = Intent(this, OverlayService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-            finish()
+            awaitPanelReady(30)
         } catch (e: Exception) {
+            panelLaunchPending = false
             reportActionFailure(ErrorCode.OVERLAY_FAILED,e)
         }
     }
+
+    private fun awaitPanelReady(remaining: Int) {
+        if (isDestroyed || isFinishing || !resumed || page != Page.HOME || startupRecovery) {
+            panelLaunchPending = false
+            return
+        }
+        if (OverlayService.panelReady) {
+            panelLaunchPending = false
+            finish()
+            return
+        }
+        val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
+            .getBoolean(OverlayService.FAILED,false)
+        if (failed || remaining <= 0) {
+            panelLaunchPending = false
+            if (!failed) {
+                stopService(Intent(this,OverlayService::class.java))
+                errors.record(ErrorCode.OVERLAY_FAILED,IllegalStateException("Panel startup timed out"))
+            }
+            render()
+            if (!startupRecovery) ui.dialog("Panel açılmadı","Ana ekran açık kaldı. Hata günlüğünü kontrol et.",emptyList())
+            return
+        }
+        window.decorView.postDelayed({ awaitPanelReady(remaining-1) },150L)
+    }
+
     private fun render() {
+        try {
+            renderNormal()
+        } catch (e: Exception) {
+            errors.record(ErrorCode.APP_CRASH,e)
+            showStartupRecovery()
+        } catch (e: LinkageError) {
+            errors.record(ErrorCode.APP_CRASH,e)
+            showStartupRecovery()
+        }
+    }
+
+    private fun showStartupRecovery() {
+        startupRecovery = true
+        attemptedLaunch = true
+        awaitingOverlay = false
+        notificationPending = false
+        panelLaunchPending = false
+        val entries = runCatching { errors.read() }.getOrDefault(emptyList())
+        val recent = entries.take(5)
+        val report = if (recent.isEmpty()) "Henüz kayıtlı hata yok." else recent.joinToString("\n\n") { it.report() }
+        ui.recoveryScreen(this,report,{
+            try {
+                val clipboard = getSystemService(ClipboardManager::class.java) ?: error("Clipboard unavailable")
+                clipboard.setPrimaryClip(ClipData.newPlainText("CloudBot hata günlüğü",report))
+                android.widget.Toast.makeText(this,"Hata kaydı kopyalandı",android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { errors.record(ErrorCode.CLIPBOARD_FAILED,e) }
+        },{
+            val previous = entries.firstOrNull { it.code == ErrorCode.APP_CRASH }?.timeMillis ?: 0L
+            preferences.edit().putLong("recovered_crash_at",previous).apply()
+            startupRecovery = false
+            page = Page.HOME
+            render()
+        })
+    }
+
+    private fun renderNormal() {
         val shell = ui.shell(page != Page.HOME,{ navigate(Page.HOME) },{ navigate(Page.SETTINGS) })
         if (page == Page.ERRORS) {
             renderErrors(shell)

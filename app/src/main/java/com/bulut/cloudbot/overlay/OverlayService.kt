@@ -48,6 +48,8 @@ class OverlayService : Service() {
         private const val ACTION_CLOSE = "com.bulut.cloudbot.overlay.CLOSE"
         private const val CHANNEL = "cloudbot_panel"
         private const val NOTIFICATION = 71
+        @Volatile var panelReady = false
+            private set
     }
 
     private val preferences by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -194,9 +196,18 @@ class OverlayService : Service() {
             visionStatus, { testVision() }, recognitionStatus, { testReference() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                if (attached === v && !closing) panelReady = true
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                if (attached === v) panelReady = false
+            }
+        })
         windowManager.addView(view,lp)
         attached = view
         params = lp
+        panelReady = view.isAttachedToWindow
     }
 
     private fun safelyShow(panel: Boolean) {
@@ -400,6 +411,7 @@ class OverlayService : Service() {
     }
 
     private fun detach() {
+        panelReady = false
         val old = attached ?: return
         windowManager.removeViewImmediate(old)
         attached = null
@@ -413,6 +425,7 @@ class OverlayService : Service() {
     }
 
     private fun closePanel() {
+        panelReady = false
         closing = true
         CloudAccessService.stopSession()
         controls.reset()
@@ -420,6 +433,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        panelReady = false
         closing = true
         CloudAccessService.removeListener(accessChanged)
         CloudAccessService.stopSession()
