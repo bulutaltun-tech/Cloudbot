@@ -13,6 +13,7 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.MatOfDouble
+import org.opencv.core.MatOfPoint
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
@@ -21,6 +22,9 @@ import java.io.Closeable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
+
+data class SceneTemplate(val label: SceneLabel, val reference: VisualReference,
+                         val bitmap: Bitmap, val calibration: ReferenceCalibration?)
 
 /** Single bounded worker. Screen conversion is shared per batch; native Mats never cross jobs. */
 class VisionEngine(private val journal: ErrorJournal) : Closeable {
@@ -118,6 +122,115 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         } catch (e: Exception) {
             busy.set(false); journal.record(ErrorCode.VISION_FAILED,e); callback(null)
         }
+    }
+
+    /** Diagnostic scene scan, without selecting a single reference or generating gestures. */
+    fun submitScene(frame: CaptureFrame, templates: List<SceneTemplate>,
+                    callback: (SceneVisionResult) -> Unit) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val region = Region(0,0,frame.bitmap.width,frame.bitmap.height)
+        val geometry = frame.geometry
+        if (closed || !geometry.valid() || !region.inside(geometry.imageWidth,geometry.imageHeight) ||
+            region.pixels > 4_000_000L || templates.size > SCENE_REFERENCE_LIMIT ||
+            templates.any { it.bitmap.isRecycled || it.bitmap.width < 16 || it.bitmap.height < 16 ||
+                it.bitmap.width.toLong()*it.bitmap.height > 256_000L }) {
+            callback(SceneVisionResult(emptyList(),0,VisionFailure.INVALID_INPUT)); return
+        }
+        if (!busy.compareAndSet(false,true)) {
+            callback(SceneVisionResult(emptyList(),0,VisionFailure.BUSY)); return
+        }
+        val start = SystemClock.elapsedRealtime()
+        try {
+            val search = copy(frame.bitmap,region)
+            // Do not retain borrowed Bitmaps, including through the executor closure.
+            val inputs = templates.map { template ->
+                val bitmap = template.bitmap
+                val options = MatchOptions(region,.92,.94,
+                    sceneScales(template.calibration,region.width,region.height))
+                Triple(template.label,template.reference.id,
+                    Input(search,copy(bitmap,Region(0,0,bitmap.width,bitmap.height)),options,geometry))
+            }
+            executor.execute {
+                val result = try {
+                    if (closed) SceneVisionResult(emptyList(),0,VisionFailure.STALE)
+                    else {
+                        if (!loaded) {
+                            check(OpenCVLoader.initLocal()) { "OpenCV native initialization failed" }
+                            loaded = true
+                        }
+                        Mats().use { mats ->
+                            val gray = mats.mat()
+                            val hsv = mats.mat()
+                            convert(search,gray,hsv)
+                            val objects = fieldCandidates(hsv,geometry).toMutableList()
+                            for ((label,referenceId,input) in inputs) {
+                                if (closed) break
+                                for (match in matchCandidates(input,gray,hsv)) {
+                                    sceneObject(label.kind,label.id,label.name,match.bounds,geometry,
+                                        minOf(match.shapeScore,match.hsvScore),ObjectEvidence.LOCAL_REFERENCE,
+                                        match.scale,referenceId)?.let { objects.add(it) }
+                                }
+                            }
+                            SceneVisionResult(mergeScene(objects),SystemClock.elapsedRealtime()-start)
+                        }
+                    }
+                } catch (e: OutOfMemoryError) {
+                    journal.record(ErrorCode.VISION_FAILED,e)
+                    SceneVisionResult(emptyList(),SystemClock.elapsedRealtime()-start,VisionFailure.MEMORY_LIMIT)
+                } catch (e: LinkageError) {
+                    journal.record(ErrorCode.VISION_FAILED,e)
+                    SceneVisionResult(emptyList(),SystemClock.elapsedRealtime()-start,VisionFailure.NATIVE_ERROR)
+                } catch (e: Exception) {
+                    journal.record(ErrorCode.VISION_FAILED,e)
+                    SceneVisionResult(emptyList(),SystemClock.elapsedRealtime()-start,VisionFailure.NATIVE_ERROR)
+                }
+                main.post {
+                    busy.set(false)
+                    try { callback(if (closed) SceneVisionResult(emptyList(),result.elapsedMs,VisionFailure.STALE) else result) }
+                    catch (e: Exception) { journal.record(ErrorCode.VISION_FAILED,e) }
+                }
+            }
+        } catch (e: OutOfMemoryError) {
+            busy.set(false); journal.record(ErrorCode.VISION_FAILED,e)
+            callback(SceneVisionResult(emptyList(),0,VisionFailure.MEMORY_LIMIT))
+        } catch (e: Exception) {
+            busy.set(false); journal.record(ErrorCode.VISION_FAILED,e)
+            callback(SceneVisionResult(emptyList(),0,VisionFailure.NATIVE_ERROR))
+        }
+    }
+
+    /** Scale-normalized soil-shape proposal. Cannot identify a crop or its readiness. */
+    private fun fieldCandidates(hsv: Mat,geometry: CaptureGeometry): List<SceneObject> = Mats().use { mats ->
+        val factor = minOf(1.0,960.0/maxOf(hsv.cols(),hsv.rows()))
+        val w = (hsv.cols()*factor).roundToInt().coerceAtLeast(1)
+        val h = (hsv.rows()*factor).roundToInt().coerceAtLeast(1)
+        val small = mats.mat()
+        Imgproc.resize(hsv,small,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_NEAREST)
+        val mask = mats.mat()
+        Core.inRange(small,Scalar(5.0,65.0,60.0),Scalar(28.0,255.0,245.0),mask)
+        // Remove isolated single-pixel noise before allocating native contour objects.
+        val kernel = mats.own(Imgproc.getStructuringElement(Imgproc.MORPH_RECT,Size(3.0,3.0)))
+        Imgproc.morphologyEx(mask,mask,Imgproc.MORPH_OPEN,kernel)
+        val hierarchy = mats.mat()
+        val contours = mutableListOf<MatOfPoint>()
+        try {
+            Imgproc.findContours(mask,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
+            val patches = contours.asSequence().mapNotNull { contour ->
+                val b = Imgproc.boundingRect(contour)
+                if (b.width < 10 || b.height < 8 || b.width > w*.20 || b.height > h*.28) return@mapNotNull null
+                val ratio = b.width.toDouble()/b.height
+                val fill = Imgproc.contourArea(contour)/(b.width.toDouble()*b.height)
+                if (ratio !in .9..2.8 || fill !in .36..0.85) return@mapNotNull null
+                val x = (b.x.toDouble()*geometry.imageWidth/w).roundToInt()
+                val y = (b.y.toDouble()*geometry.imageHeight/h).roundToInt()
+                val right = ((b.x+b.width).toDouble()*geometry.imageWidth/w).roundToInt()
+                val bottom = ((b.y+b.height).toDouble()*geometry.imageHeight/h).roundToInt()
+                Region(x,y,right-x,bottom-y).takeIf { it.inside(geometry.imageWidth,geometry.imageHeight) }
+            }.take(160).toList()
+            repeatedFieldPatches(patches).mapNotNull { bounds ->
+                sceneObject(ObjectKind.FIELD,null,"Tarla adayı",bounds,geometry,.55,ObjectEvidence.FIELD_PATTERN)
+            }
+        } finally { contours.forEach { it.release() } }
     }
 
     /** Diagnostic only: match a small sample taken from the same frame, not object recognition. */
@@ -285,3 +398,4 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         executor.shutdown()
     }
 }
+

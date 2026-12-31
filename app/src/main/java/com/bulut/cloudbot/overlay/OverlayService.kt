@@ -68,6 +68,8 @@ class OverlayService : Service() {
         visionStatus = null
         recognitionStatus = null
         ocrStatus = null
+        sceneStatus = null
+        sceneOffset = 0
         recognitionGeneration++
         if (attached != null && expanded && !closing) safelyShow(true)
     }
@@ -91,6 +93,8 @@ class OverlayService : Service() {
     private var visionStatus: String? = null
     private var recognitionStatus: String? = null
     private var ocrStatus: String? = null
+    private var sceneStatus: String? = null
+    private var sceneOffset = 0
     private var recognitionGeneration = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -222,6 +226,7 @@ class OverlayService : Service() {
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
             visionStatus, { testVision() }, recognitionStatus, { testReference() },
             ocrStatus, { testOcr() },
+            sceneStatus, { testScene() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
             taskRunner.running,taskStatus,{ toggleTask() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
@@ -418,11 +423,94 @@ class OverlayService : Service() {
         }
     }
 
+    private fun testScene() {
+        val pkg = CloudAccessService.targetPackage ?: return
+        if (testingCapture || testingVision || taskRunner.running ||
+            controls.state != AutomationControls.State.RUNNING) return
+        if (pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) {
+            sceneStatus = "Nesne taraması için Hay Day oturumu seç."
+            safelyShow(true); return
+        }
+        val app = application as CloudBotApplication
+        val token = ++recognitionGeneration
+        val offset = sceneOffset
+        testingVision = true
+        sceneStatus = "Yerel nesne taraması hazırlanıyor…"
+        safelyShow(true)
+        if (closing) { testingVision = false; return }
+        app.visualReferences.worker.execute {
+            val templates = mutableListOf<com.bulut.cloudbot.vision.SceneTemplate>()
+            var index: com.bulut.cloudbot.vision.SceneCatalog.Index? = null
+            try {
+                val built = com.bulut.cloudbot.vision.SceneCatalog.index(app)
+                for (entry in com.bulut.cloudbot.vision.scenePage(built.references,offset)) {
+                    val bitmap = app.visualReferences.load(entry.reference)
+                    templates.add(com.bulut.cloudbot.vision.SceneTemplate(entry.label,entry.reference,bitmap,
+                        app.visualReferences.calibration(entry.reference)))
+                }
+                index = built
+            } catch (e: Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e) }
+            catch (e: OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e) }
+            main.post {
+                val ready = index
+                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.RUNNING ||
+                    CloudAccessService.targetPackage != pkg || ready == null) {
+                    templates.forEach { it.bitmap.recycle() }
+                    testingVision = false
+                    if (token == recognitionGeneration && !closing) sceneStatus = "Nesne taraması hazırlanamadı."
+                    if (!closing && expanded && attached != null) safelyShow(true)
+                } else {
+                    CloudAccessService.analyzeScene(pkg,templates,ready.references.size,ready.lexicon) { result ->
+                        templates.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
+                        testingVision = false
+                        if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
+                            if (result.scannedReferences > 0 && ready.references.isNotEmpty())
+                                sceneOffset = ((offset.toLong()+result.scannedReferences)%ready.references.size).toInt()
+                            val errors = listOfNotNull(result.visualFailure?.let { "OpenCV: "+it.name },
+                                result.ocrFailure?.let { "OCR: "+it.name })
+                            val kinds = result.objects.groupingBy { it.kind }.eachCount()
+                            val summary = com.bulut.cloudbot.vision.ObjectKind.values().joinToString(" • ") {
+                                val name = when (it) {
+                                    com.bulut.cloudbot.vision.ObjectKind.FIELD -> "Tarla"
+                                    com.bulut.cloudbot.vision.ObjectKind.CROP -> "Ekin"
+                                    com.bulut.cloudbot.vision.ObjectKind.PRODUCT -> "Ürün"
+                                    com.bulut.cloudbot.vision.ObjectKind.MACHINE -> "Makine"
+                                    com.bulut.cloudbot.vision.ObjectKind.ANIMAL -> "Hayvan"
+                                }
+                                "$name ${kinds[it] ?: 0}"
+                            }
+                            sceneStatus = buildString {
+                                append("Adaylar • ${result.elapsedMs} ms\n$summary")
+                                append("\nGörsel referans: ${result.scannedReferences}/${result.availableReferences}")
+                                if (result.availableReferences == 0) append(" (kayıtlı görsel yok)")
+                                if (errors.isNotEmpty()) append("\n"+errors.joinToString(" / "))
+                                result.objects.take(5).forEach { obj ->
+                                    val evidence = when (obj.evidence) {
+                                        com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> "şekil adayı"
+                                        com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> "OCR etiketi"
+                                        com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> "görsel eşleşme"
+                                    }
+                                    append("\n${obj.label} • $evidence • ${(obj.confidence*100).roundToInt()}/100")
+                                    append(" • (${obj.screenX.roundToInt()},${obj.screenY.roundToInt()})")
+                                    obj.scale?.let { append(" • x"+String.format(java.util.Locale.ROOT,"%.2f",it)) }
+                                }
+                                append("\nGözlem amaçlı; dokunma yapılmaz.")
+                            }
+                        }
+                        if (!closing && expanded && attached != null) safelyShow(true)
+                    }
+                }
+            }
+        }
+    }
+
     private fun performControl(action: () -> Boolean) {
         taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null
         ocrStatus = null
+        sceneStatus = null
+        sceneOffset = 0
         visionStatus = null
         captureStatus = null
         try {
@@ -508,3 +596,4 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 }
+

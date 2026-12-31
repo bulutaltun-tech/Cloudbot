@@ -106,6 +106,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    visionEnabled: Boolean, visionStatus: String?, vision: () -> Unit,
                    recognitionStatus: String?, recognize: () -> Unit,
                    ocrStatus: String?, ocr: () -> Unit,
+                   sceneStatus: String?, scene: () -> Unit,
                    taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit): View {
         val panel = card()
         val header = row()
@@ -137,6 +138,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (recognitionStatus != null) add(panel,text(recognitionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("OCR sayaç testi",CloudKind.SECONDARY,visionEnabled,ocr),CloudTokens.smallSpacing)
         if (ocrStatus != null) add(panel,text(ocrStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control("Nesneleri tara",CloudKind.SECONDARY,visionEnabled,scene),CloudTokens.smallSpacing)
+        if (sceneStatus != null) add(panel,text(sceneStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control(if (taskRunning) "Görevi durdur" else "Görev motorunu başlat",CloudKind.SECONDARY,taskEnabled || taskRunning,task),CloudTokens.smallSpacing)
         if (taskStatus != null) add(panel,text(taskStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,divider(),CloudTokens.smallSpacing)
@@ -400,3 +403,4 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
     }
 }
+

@@ -11,11 +11,12 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 data class OcrCandidate(val value: String,val bounds: Region,val screenX: Float,val screenY: Float)
-data class OcrResult(val candidates: List<OcrCandidate>,val elapsedMs: Long,val failure: VisionFailure? = null)
+data class OcrResult(val candidates: List<OcrCandidate>,val elapsedMs: Long,val failure: VisionFailure? = null,
+                     val objects: List<SceneObject> = emptyList())
 
 /** Read-only bundled Latin OCR. No raw text or frame is written to storage/logs. */
 object OcrEngine {
-    fun recognize(frame: CaptureFrame,journal: ErrorJournal,callback: (OcrResult) -> Unit) {
+    fun recognize(frame: CaptureFrame,journal: ErrorJournal,lexicon: SceneLexicon? = null,callback: (OcrResult) -> Unit) {
         val start = SystemClock.elapsedRealtime()
         val source = frame.bitmap
         if (!frame.geometry.valid() || source.width.toLong()*source.height > 4_000_000L) {
@@ -55,7 +56,14 @@ object OcrEngine {
                                     ?: return@mapNotNull null
                                 OcrCandidate(value,region,center.first,center.second)
                             }.take(32).toList()
-                        OcrResult(candidates,SystemClock.elapsedRealtime()-start)
+                        val labels = if (lexicon == null) emptyList() else task.result.textBlocks.asSequence()
+                            .flatMap { it.lines.asSequence() }.mapNotNull { line ->
+                                val label = lexicon.resolve(line.text) ?: return@mapNotNull null
+                                val b = line.boundingBox ?: return@mapNotNull null
+                                sceneObject(label.kind,label.id,label.name,Region(b.left,b.top,b.width(),b.height()),
+                                    geometry,.80,ObjectEvidence.CATALOG_LABEL)
+                            }.take(40).toList()
+                        OcrResult(candidates,SystemClock.elapsedRealtime()-start,objects=labels)
                     }
                 } catch (e: Exception) {
                     journal.record(ErrorCode.VISION_FAILED,IllegalStateException("Local OCR result invalid"))
@@ -79,3 +87,4 @@ object OcrEngine {
         }
     }
 }
+
