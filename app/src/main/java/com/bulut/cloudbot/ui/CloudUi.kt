@@ -105,6 +105,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    close: () -> Unit, captureEnabled: Boolean, captureStatus: String?, capture: () -> Unit,
                    visionEnabled: Boolean, visionStatus: String?, vision: () -> Unit,
                    recognitionStatus: String?, recognize: () -> Unit,
+                   ocrStatus: String?, ocr: () -> Unit,
                    taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit): View {
         val panel = card()
         val header = row()
@@ -134,6 +135,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (visionStatus != null) add(panel,text(visionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("Seçili görseli karşılaştır",CloudKind.SECONDARY,visionEnabled,recognize),CloudTokens.smallSpacing)
         if (recognitionStatus != null) add(panel,text(recognitionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control("OCR sayaç testi",CloudKind.SECONDARY,visionEnabled,ocr),CloudTokens.smallSpacing)
+        if (ocrStatus != null) add(panel,text(ocrStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control(if (taskRunning) "Görevi durdur" else "Görev motorunu başlat",CloudKind.SECONDARY,taskEnabled || taskRunning,task),CloudTokens.smallSpacing)
         if (taskStatus != null) add(panel,text(taskStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,divider(),CloudTokens.smallSpacing)
@@ -262,6 +265,100 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         d.window?.setBackgroundDrawableResource(android.R.color.transparent)
         d.show()
         d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
+    }
+
+    /** The preview is borrowed until the dialog closes; only normalized selection coordinates escape. */
+    fun cropDialog(preview: com.bulut.cloudbot.vision.ReferencePreview,
+                   onCrop: (com.bulut.cloudbot.vision.Region) -> Unit,
+                   onClose: () -> Unit): Dialog {
+        val d = Dialog(ctx)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = card()
+        add(panel,text("Görsel bölgesini seç",CloudTextStyle.SUBTITLE))
+        add(panel,text("Nesnenin etrafına sürükleyerek bir dikdörtgen çiz. Yalnız seçtiğin bölge kaydedilir.",CloudTextStyle.CAPTION))
+        var selection = com.bulut.cloudbot.vision.Region(0,0,preview.sourceWidth,preview.sourceHeight)
+        val info = text("",CloudTextStyle.CAPTION)
+        val save = button("Seçili bölgeyi kaydet",CloudKind.PRIMARY) {
+            val chosen = selection
+            if (com.bulut.cloudbot.vision.validReferenceCrop(chosen,preview.sourceWidth,preview.sourceHeight)) {
+                d.dismiss()
+                onCrop(chosen)
+            }
+        }
+        fun refresh() {
+            val valid = com.bulut.cloudbot.vision.validReferenceCrop(selection,preview.sourceWidth,preview.sourceHeight)
+            info.text = "${selection.width} × ${selection.height} piksel" + if (valid) "" else " • Daha küçük/geçerli bölge seç"
+            save.isEnabled = valid
+        }
+        val image = object : View(ctx) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            private val imageBounds = android.graphics.RectF()
+            private var startX = 0f
+            private var startY = 0f
+            private var dragging = false
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (preview.bitmap.isRecycled || width == 0 || height == 0) return
+                val scale = minOf(width.toFloat()/preview.bitmap.width,height.toFloat()/preview.bitmap.height)
+                val w = preview.bitmap.width*scale
+                val h = preview.bitmap.height*scale
+                imageBounds.set((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2)
+                paint.style = android.graphics.Paint.Style.FILL
+                canvas.drawBitmap(preview.bitmap,null,imageBounds,paint)
+                paint.color = palette.primary
+                paint.style = android.graphics.Paint.Style.STROKE
+                paint.strokeWidth = dp(2).toFloat()
+                val fx = imageBounds.width()/preview.sourceWidth
+                val fy = imageBounds.height()/preview.sourceHeight
+                canvas.drawRect(imageBounds.left+selection.x*fx,imageBounds.top+selection.y*fy,
+                    imageBounds.left+(selection.x+selection.width)*fx,
+                    imageBounds.top+(selection.y+selection.height)*fy,paint)
+                paint.style = android.graphics.Paint.Style.FILL
+            }
+            private fun px(x: Float) = ((x-imageBounds.left)/imageBounds.width()*preview.sourceWidth)
+                .coerceIn(0f,preview.sourceWidth.toFloat())
+            private fun py(y: Float) = ((y-imageBounds.top)/imageBounds.height()*preview.sourceHeight)
+                .coerceIn(0f,preview.sourceHeight.toFloat())
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                if (imageBounds.isEmpty) return false
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        if (!imageBounds.contains(event.x,event.y)) return false
+                        startX = px(event.x); startY = py(event.y); dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    android.view.MotionEvent.ACTION_MOVE,android.view.MotionEvent.ACTION_UP -> {
+                        if (!dragging) return false
+                        val x = px(event.x); val y = py(event.y)
+                        val left = kotlin.math.floor(minOf(startX,x)).toInt()
+                        val top = kotlin.math.floor(minOf(startY,y)).toInt()
+                        val right = kotlin.math.ceil(maxOf(startX,x)).toInt()
+                        val bottom = kotlin.math.ceil(maxOf(startY,y)).toInt()
+                        selection = com.bulut.cloudbot.vision.Region(left,top,right-left,bottom-top)
+                        refresh(); invalidate()
+                        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                            dragging = false; parent?.requestDisallowInterceptTouchEvent(false); performClick()
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        dragging = false; parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return true
+            }
+            override fun performClick(): Boolean { super.performClick(); return true }
+        }.apply { contentDescription = "Ekran görüntüsü; kırpmak için sürükle"; isClickable = true }
+        panel.addView(image,LinearLayout.LayoutParams(-1,dp(230)))
+        add(panel,info)
+        add(panel,save)
+        add(panel,button("İptal",CloudKind.SECONDARY) { d.dismiss() })
+        refresh()
+        d.setContentView(ScrollView(ctx).apply { addView(panel) })
+        d.setOnDismissListener { onClose() }
+        d.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        d.show()
+        d.window?.setLayout(dp(minOf(480,(ctx.resources.configuration.screenWidthDp-24).coerceAtLeast(1))),-2)
+        return d
     }
 
     fun dialog(title: String, details: String, options: List<Pair<String, () -> Unit>>) {

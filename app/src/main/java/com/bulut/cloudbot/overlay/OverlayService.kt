@@ -67,6 +67,7 @@ class OverlayService : Service() {
         captureStatus = null
         visionStatus = null
         recognitionStatus = null
+        ocrStatus = null
         recognitionGeneration++
         if (attached != null && expanded && !closing) safelyShow(true)
     }
@@ -89,6 +90,7 @@ class OverlayService : Service() {
     private var testingVision = false
     private var visionStatus: String? = null
     private var recognitionStatus: String? = null
+    private var ocrStatus: String? = null
     private var recognitionGeneration = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -219,6 +221,7 @@ class OverlayService : Service() {
             captureStatus, { testCapture() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
             visionStatus, { testVision() }, recognitionStatus, { testReference() },
+            ocrStatus, { testOcr() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
             taskRunner.running,taskStatus,{ toggleTask() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
@@ -368,14 +371,14 @@ class OverlayService : Service() {
                     recognitionStatus = "Referans okunamadı • Hata günlüğüne bak."
                     if (expanded && attached != null) safelyShow(true)
                 } else {
-                    CloudAccessService.analyzeReference(pkg,bitmap) { result ->
+                    CloudAccessService.analyzeReference(pkg,bitmap,app.visualReferences.calibration(ref)) { result ->
                         bitmap.recycle()
                         testingVision = false
                         if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
                             val observation = observe(ref,result)
                             val match = observation.match
                             recognitionStatus = when (observation.status) {
-                                RecognitionStatus.MATCHED -> ref.topic + " • Eşleşme adayı • " +
+                                RecognitionStatus.MATCHED -> ref.topic + " • ${result.candidates.size} sınırlı eşleşme adayı • " +
                                     ((match?.shapeScore ?: 0.0)*100).roundToInt() + "% şekil / " +
                                     ((match?.hsvScore ?: 0.0)*100).roundToInt() + "% renk"
                                 RecognitionStatus.UNKNOWN -> ref.topic + " • Bilinmiyor / eşleşme yok"
@@ -389,10 +392,37 @@ class OverlayService : Service() {
         }
     }
 
+    private fun testOcr() {
+        val pkg = CloudAccessService.targetPackage ?: return
+        if (testingCapture || testingVision || taskRunner.running ||
+            controls.state != AutomationControls.State.RUNNING) return
+        if (pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) {
+            ocrStatus = "OCR için Hay Day oturumu seç."
+            safelyShow(true)
+            return
+        }
+        testingVision = true
+        val token = ++recognitionGeneration
+        ocrStatus = "Yerel OCR çalışıyor…"
+        safelyShow(true)
+        if (closing) { testingVision = false; return }
+        CloudAccessService.analyzeOcr(pkg) { result ->
+            testingVision = false
+            if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
+                ocrStatus = if (result.failure != null) "OCR yapılamadı: " + result.failure.name
+                else if (result.candidates.isEmpty()) "Sayısal aday yok • ${result.elapsedMs} ms"
+                else "OCR: ${result.candidates.size} aday • ${result.elapsedMs} ms • " +
+                    result.candidates.take(4).joinToString(" / ") { it.value }
+            }
+            if (!closing && expanded && attached != null) safelyShow(true)
+        }
+    }
+
     private fun performControl(action: () -> Boolean) {
         taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null
+        ocrStatus = null
         visionStatus = null
         captureStatus = null
         try {

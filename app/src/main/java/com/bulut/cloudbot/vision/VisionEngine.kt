@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
-/** Single bounded worker; no screen image, native Mat or template is cached between jobs. */
+/** Single bounded worker. Screen conversion is shared per batch; native Mats never cross jobs. */
 class VisionEngine(private val journal: ErrorJournal) : Closeable {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -45,7 +45,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                callback: (VisionResult) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (!options.valid(frame.bitmap.width,frame.bitmap.height) ||
-            template.isRecycled || template.width < 4 || template.height < 4 ||
+            !frame.geometry.valid() || template.isRecycled || template.width < 4 || template.height < 4 ||
             template.width.toLong()*template.height > 256_000L) {
             callback(VisionResult(null,0,VisionFailure.INVALID_INPUT)); return
         }
@@ -63,8 +63,9 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                     callback: (Map<String,VisionMatch?>?) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         val region = Region(0,0,frame.bitmap.width,frame.bitmap.height)
+        // Keep the established action scale and strict thresholds; multi-scale is diagnostic only.
         val options = MatchOptions(region,.94,.95,listOf(1.0))
-        if (closed || templates.size !in 1..4 || !options.valid(frame.bitmap.width,frame.bitmap.height) ||
+        if (closed || !frame.geometry.valid() || templates.size !in 1..4 || !options.valid(frame.bitmap.width,frame.bitmap.height) ||
             templates.values.any { it.isRecycled || it.width < 16 || it.height < 16 ||
                 it.width.toLong()*it.height > 256_000L || it.width > region.width || it.height > region.height }) {
             callback(null); return
@@ -84,7 +85,20 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                             check(OpenCVLoader.initLocal()) { "OpenCV native initialization failed" }
                             loaded = true
                         }
-                        inputs.mapValues { (_, input) -> match(input, requireUnique = true) }
+                        Mats().use { mats ->
+                            val gray = mats.mat()
+                            val hsv = mats.mat()
+                            convert(search,gray,hsv)
+                            val result = inputs.mapValues { (_, input) ->
+                                val candidates = matchCandidates(input,gray,hsv,requireUnique = true)
+                                require(candidates.size <= 1) { "Ambiguous reference match" }
+                                candidates.firstOrNull()
+                            }
+                            require(!overlappingIdentities(result.values.filterNotNull())) {
+                                "Conflicting reference identities"
+                            }
+                            result
+                        }
                     }
                 } catch (e: OutOfMemoryError) {
                     journal.record(ErrorCode.VISION_FAILED,e); null
@@ -141,7 +155,14 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                             check(OpenCVLoader.initLocal()) { "OpenCV native initialization failed" }
                             loaded = true
                         }
-                        VisionResult(match(input),SystemClock.elapsedRealtime()-start)
+                        Mats().use { mats ->
+                            val gray = mats.mat()
+                            val hsv = mats.mat()
+                            convert(input.search,gray,hsv)
+                            val candidates = matchCandidates(input,gray,hsv)
+                            VisionResult(candidates.firstOrNull(),SystemClock.elapsedRealtime()-start,
+                                candidates = candidates)
+                        }
                     }
                 } catch (e: OutOfMemoryError) {
                     journal.record(ErrorCode.VISION_FAILED,e)
@@ -187,18 +208,17 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         (deviation.toArray().firstOrNull() ?: 0.0) >= 2.0
     }
 
-    private fun match(input: Input, requireUnique: Boolean = false): VisionMatch? = Mats().use outer@{ mats ->
-        val screenGray = mats.mat()
-        val screenHsv = mats.mat()
+    private fun matchCandidates(input: Input, screenGray: Mat, screenHsv: Mat,
+                                requireUnique: Boolean = false): List<VisionMatch> = Mats().use outer@{ mats ->
         val templateGray = mats.mat()
         val templateHsv = mats.mat()
-        convert(input.search,screenGray,screenHsv)
         convert(input.template,templateGray,templateHsv)
         if (!textured(templateGray)) {
             if (requireUnique) error("Unusable reference texture")
-            return@outer null
+            return@outer emptyList()
         }
-        var best: VisionMatch? = null
+        val found = mutableListOf<VisionMatch>()
+        var usableScales = 0
         for (scale in input.options.scales.distinct()) {
             if (closed) break
             val w = (input.template.w*scale).roundToInt()
@@ -212,12 +232,13 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                 // Resize RGB-derived HSV using nearest-neighbor to avoid hue interpolation across wrap.
                 Imgproc.resize(templateHsv,scaledHsv,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_NEAREST)
                 if (!textured(scaledGray)) return@scaleLevel
+                usableScales++
                 val scores = level.mat()
                 Imgproc.matchTemplate(screenGray,scaledGray,scores,Imgproc.TM_CCOEFF_NORMED)
                 val templateBytes = ByteArray(w*h*3)
                 scaledHsv.get(0,0,templateBytes)
-                // Check at most three separated peaks per scale, rather than trusting the first shape match.
-                for (candidate in 0 until 3) {
+                // Inspect separated peaks; diagnostics allow more candidates than action scans.
+                for (candidate in 0 until (if (requireUnique) 3 else MAX_PEAKS_PER_SCALE)) {
                     if (closed) break
                     val peak = Core.minMaxLoc(scores)
                     if (!peak.maxVal.isFinite() || peak.maxVal < input.options.shapeThreshold) break
@@ -239,13 +260,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                         val r = Region(input.options.region.x+x,input.options.region.y+y,w,h)
                         val point = input.geometry.toScreen(r.x+(w-1)/2f,r.y+(h-1)/2f)
                         if (point != null) {
-                            val found = VisionMatch(r,shape,color,scale,point.first,point.second)
-                            val previous = best
-                            if (requireUnique && previous != null &&
-                                (kotlin.math.abs(previous.bounds.x-r.x) > w/2 ||
-                                 kotlin.math.abs(previous.bounds.y-r.y) > h/2))
-                                error("Ambiguous reference match")
-                            if (previous == null || minOf(shape,color) > minOf(previous.shapeScore,previous.hsvScore)) best = found
+                            found.add(VisionMatch(r,shape,color,scale,point.first,point.second))
                         }
                     }
                     val left = maxOf(0,x-w/2)
@@ -255,9 +270,14 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                     val suppressed = scores.submat(Rect(left,top,right-left,bottom-top))
                     try { suppressed.setTo(Scalar(-1.0)) } finally { suppressed.release() }
                 }
+                // A remaining shape peak may be an unexamined candidate. Do not let a
+                // truncated action scan masquerade as a confirmed absence/unique match.
+                if (requireUnique && Core.minMaxLoc(scores).maxVal >= input.options.shapeThreshold)
+                    error("Unexamined competing peaks")
             }
         }
-        best
+        if (requireUnique && usableScales == 0) error("Reference cannot be evaluated")
+        suppressDuplicates(found)
     }
 
     override fun close() {

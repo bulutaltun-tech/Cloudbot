@@ -1,8 +1,24 @@
-# OpenCV görüntü motoru
-- Resmi Maven Central `org.opencv:opencv:5.1.0` AAR bağımlılığı; native yükleme ilk işte OpenCVLoader.initLocal ile yapılır. Kalıcı imzalama bloğu korunur. Android 16/ARM64 ve 16 KB sayfa hizalaması ilk APK derlemesinde doğrulanmalıdır.
-- CloudAccessService.analyze hedef oturumla sınırlı tek kare yakalar ve kullanıcı tarafından sağlanan referans bitmap'i ROI ve eşiklerle VisionEngine'e iletir. Kullanıcı/çağıran referansı callback'e kadar geçerli tutar. Ekran yakalama yöntemleri değiştirilmez. Sonuç oturum/sınır/yön değişmişse kullanılmaz; otomatik dokunma yoktur.
-- Yakalanan bitmap callback içinde ödünçtür. Sadece ROI ve referans pikselleri kopyalanır, native OpenCV işlemleri tek arka plan iş parçacığında yürür. İstek kuyruğu ve sürekli analiz yoktur. ROI en fazla 4 milyon, referans 256 bin, ölçeklenmiş şablon 512 bin piksel; en fazla 5 ölçek ve 3 aday/ölçek. Mat, bitmap ve alt matriksler işlem sonunda bırakılır; kalıcı görüntü önbelleği yoktur.
-- Gri tonlu normalize korelasyon ile şekil; HSV'de çevrimsel hue, doygunluk ve parlaklık ile renk doğrulanır. Varsayılan 0.85 şekil, 0.88 renk; eşikler 0.5–1.0, modele göre kalibre edilmeli. Bunlar istatistiksel olasılık değildir. Düz renk şablon eşleştirmesi reddedilir; ayrı renk nesnesi tanıma ve OCR bu aşamada yoktur.
-- Her adayın görüntü koordinatları CaptureGeometry ile ekran pikseline dönüştürülür. Pencere geometrisi ve canlı oturum dönüşte kontrol edilir. CPU iş yükü arka planda, yalnız sınırlı piksel kopyası ana iş parçacığındadır.
-- Panelde OpenCV testi hedef kareden küçük bir örneği aynı karede arar; kütüphane/işlem hattı için cihaz tanısıdır, dış nesneleri tanıdığının kanıtı değildir. Sonuç süresi ve şekil/renk skorları gösterilir. Referans kütüphanesi henüz yoktur.
-- Native yükleme, işlem hatası ve bellek istisnaları CB-VIS-001 ile mevcut hata günlüğünde; ham ekran görüntüsü kaydedilmez. APK ve cihaz testi henüz yapılmadı.
+# Build 14 — Görüntü tanıma motoru
+
+## Akış
+- Android AccessibilityService, mevcut hedef pencere/oturum, güvenli ekran ve koordinat doğrulamalarından geçerek tek kare sağlar.
+- VisionEngine tek işçi ve tek istek kapısı kullanır. Aynı batch için ekran gri/HSV dönüşümü yalnızca bir kez yapılır. Native Mat ve alt Mat'lar her iş sonunda bırakılır; kareler saklanmaz.
+- Gri şekil korelasyonu ve HSV renk benzerliği birlikte aranır. Android piksel kopyası sRGB int renkleri kullanır; yeni referanslar desteklenen API'lerde sRGB olarak çözümlenir. Düşük dokulu şablonlar reddedilir.
+- Elle seçilen referans için 3 ölçek ve ölçek başına en fazla 8 şekil zirvesi kontrol edilir. Örtüşen ölçek adayları IoU/merkez karşılaştırmasıyla birleştirilir. Panelde en güçlü aday ve sınırlı aday sayısı gösterilir; sayı kesin envanter/nesne sayımı değildir.
+- Kaynak ekran boyutu biliniyorsa benzer en-boy oranlı hedef ekran için göreli ölçek tahmini yapılır; değilse standart ölçekler kullanılır. Oyun zoom'u ve fiziksel renk kalibrasyonu ölçülmüş değildir.
+- Yedi motorun mevcut otomasyon yolu korunur: en fazla 4 referans, sabit 1.0 ölçek, .94 şekil / .95 HSV, birden çok farklı nesne veya birbiriyle örtüşen farklı kimlikler varsa batch başarısız olur. İncelenemeyen rakip şekil zirvesi veya geçersiz şablon da belirsizlik sayılır. OCR ve çoklu manuel adaylar dokunma üretmez.
+
+## Kaynak ve bellek
+- Arama 4 milyon piksel, referans 256 bin piksel, ölçeklenmiş referans 512 bin piksel ile sınırlı.
+- Yerel referanslar 8 MiB'lık erişim sıralı bitmap önbelleğinde tutulur. Her çağıran bağımsız bitmap kopyasının sahibidir; değiştir/sil ve bellek baskısı durumunda önbellek temizlenir. Native Mat ve ekran kareleri cache'e girmez.
+- Yerel kaynak görselleri kullanıcı seçer. Build 13'ün iki SQLite sentetik tanılama görseli yalnızca tanılama amaçlıdır. BuddyDesk yaklaşımından (ortak kare, sınırlı cache, karar öncesi/sonrası doğrulama) ve diğer proje araştırmasından genel mimari fikirler değerlendirilmiştir; hiçbir üçüncü taraf oyun görseli veya projesinden kod kopyalanmamıştır.
+
+## OCR
+- Panelde Hay Day oturumuna özel **OCR sayaç testi**. Paketlenmiş Google ML Kit Latin model bağımlılığı (com.google.mlkit:text-recognition:16.0.1); model indirme veya harici AI çıkarımı gerekmez. Kaynak: https://developers.google.com/ml-kit/vision/text-recognition/v2/android
+- Yalnızca sınırları geçerli olan ve sayısal biçime uyan en fazla 32 aday, görüntü ve ekran koordinatları ile geçici olarak döner. Panel yalnız ilk dört adayı gösterir. Sayılar semantik olarak doğrulanmamıştır; metin ve ekran görüntüsü diske veya hata günlüğüne yazılmaz.
+- OCR tek kareyi kopyalar, 15 saniyelik sonuç kapısı kullanır, sonuç geç veya oturum değişmişse atılır. Asenkron işlem bitmeden sonraki analiz açılmaz. Bitmap ve istemci sonuçta serbest bırakılır.
+
+## Doğrulama
+- Birim testleri: ölçek uyumu, kırpma sınırları, tekrar eden ve farklı nesnelerin ayrımı, renk yanlış eşleşmesi, OCR biçimi. Sentetik tanılama görselleri gerçek Hay Day nesneleri değildir.
+- Android / OpenCV / OCR / kırpma UX'i gerçek cihazda denenmelidir. Doğruluk, RAM, CPU, pil ve hız ölçümleri elde edilmeden üretim başarısı iddia edilmez.
+- Hesap güvenliği: Supercell otomasyon kullanımı nedeniyle yaptırım uygulayabilir; kullanıcı riski değerlendirmelidir.

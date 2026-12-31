@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var ui: CloudUi
     private var pendingReference: VisualReference? = null
     private var referenceBusy = false
+    private var cropDialog: android.app.Dialog? = null
     private val cloudApp get() = application as CloudBotApplication
     private val updateChanged: () -> Unit = {
         if (resumed && !isFinishing && !isDestroyed && page == Page.UPDATE) render()
@@ -104,6 +105,7 @@ class MainActivity : Activity() {
         super.onPause()
     }
     override fun onDestroy() {
+        cropDialog?.dismiss()
         cloudApp.updates.removeListener(updateChanged)
         super.onDestroy()
     }
@@ -432,7 +434,8 @@ class MainActivity : Activity() {
         ui.add(shell.body,ruleCard)
         val selected = cloudApp.selectedVisualReference()
         ui.add(shell.body,ui.text("Seçili görsel: " + (selected?.topic ?: "Yok"),CloudTextStyle.SUBTITLE))
-        ui.add(shell.body,ui.text("Kendin seçtiğin kırpılmış görseli ilgili konuya ekle. En az 16 × 16; en fazla 1024 piksel kenar ve 256.000 piksel toplam alan. Görseller cihazda kalır.",CloudTextStyle.CAPTION))
+        ui.add(shell.body,ui.text("Kendi ekran görüntünü seç ve nesneyi kırp. En az 16 × 16; en fazla 1024 piksel kenar ve 256.000 piksel alan. Yalnız seçilen bölge cihazda kalır.",CloudTextStyle.CAPTION))
+        ui.add(shell.body,ui.text("Yerel referans: " + cloudApp.visualReferences.referenceCount(),CloudTextStyle.CAPTION))
         if (referenceBusy) {
             ui.add(shell.body,ui.text("Görsel işleniyor…",CloudTextStyle.CAPTION))
             return
@@ -483,7 +486,7 @@ class MainActivity : Activity() {
                 }))
             })
         } else options.add("Görsel ekle" to { pickReference(ref) })
-        ui.dialog(ref.topic,if (exists) "Yerel referans mevcut." else "Henüz referans yok.",options)
+        ui.dialog(ref.topic,if (exists) "Yerel referans mevcut." + (store.calibration(ref)?.let { " Kaynak: ${it.width} × ${it.height}." } ?: "") else "Henüz referans yok.",options)
     }
 
     @Suppress("DEPRECATION")
@@ -510,9 +513,38 @@ class MainActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || ref == null || uri == null) return
         val store = cloudApp.visualReferences
-        referenceWork {
-            store.importImage(ref,uri)
-            store.select(ref)
+        if (referenceBusy) return
+        referenceBusy = true
+        render()
+        store.worker.execute {
+            val preview = try { store.preview(uri) }
+            catch (e: Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
+            catch (e: OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
+            runOnUiThread {
+                referenceBusy = false
+                if (isFinishing || isDestroyed || page !in setOf(Page.VISUAL,Page.KNOWLEDGE)) {
+                    preview?.bitmap?.recycle()
+                } else if (preview == null) {
+                    render()
+                    ui.dialog("Görsel açılamadı","Geçerli bir ekran görüntüsü seç.",emptyList())
+                } else {
+                    render()
+                    try {
+                        cropDialog = ui.cropDialog(preview,{ region ->
+                            referenceWork {
+                                store.importCrop(ref,uri,region,preview.sourceWidth,preview.sourceHeight)
+                                store.select(ref)
+                            }
+                        },{
+                            preview.bitmap.recycle()
+                            cropDialog = null
+                        })
+                    } catch (e: Exception) {
+                        preview.bitmap.recycle()
+                        errors.record(ErrorCode.REFERENCE_FAILED,e)
+                    }
+                }
+            }
         }
     }
 
@@ -533,7 +565,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 referenceBusy = false
-                if (!isFinishing && !isDestroyed && page == Page.VISUAL) {
+                if (!isFinishing && !isDestroyed && page in setOf(Page.VISUAL,Page.KNOWLEDGE)) {
                     render()
                     if (!success) ui.dialog("Görsel işlenemedi","Kırpılmış, geçerli ve uygun boyutlu bir görsel seç. Hata günlüğüne bak.",emptyList())
                 }

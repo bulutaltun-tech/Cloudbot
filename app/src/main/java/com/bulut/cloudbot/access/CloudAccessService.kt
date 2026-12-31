@@ -21,6 +21,9 @@ import com.bulut.cloudbot.vision.Region
 import com.bulut.cloudbot.vision.VisionEngine
 import com.bulut.cloudbot.vision.VisionFailure
 import com.bulut.cloudbot.vision.VisionResult
+import com.bulut.cloudbot.vision.ReferenceCalibration
+import com.bulut.cloudbot.vision.OcrEngine
+import com.bulut.cloudbot.vision.OcrResult
 import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
@@ -58,11 +61,18 @@ class CloudAccessService : AccessibilityService() {
             else instance.analyzeBatchFrame(expectedPackage,templates,result)
         }
         /** User-requested comparison against one local reference, without actions. */
-        fun analyzeReference(expectedPackage: String, template: Bitmap, result: (VisionResult) -> Unit) {
+        fun analyzeReference(expectedPackage: String, template: Bitmap, calibration: ReferenceCalibration? = null, result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
             val instance = service
             if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
-            else instance.analyzeFrame(expectedPackage,template,null,result)
+            else instance.analyzeFrame(expectedPackage,template,null,result,calibration)
+        }
+        /** Manually requested local OCR; never generates an action. */
+        fun analyzeOcr(expectedPackage: String,result: (OcrResult) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(OcrResult(emptyList(),0,VisionFailure.UNAVAILABLE))
+            else instance.analyzeOcrFrame(expectedPackage,result)
         }
         fun probeVision(expectedPackage: String,result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -303,7 +313,7 @@ class CloudAccessService : AccessibilityService() {
     }
 
     private fun analyzeFrame(pkg: String,template: Bitmap?,options: MatchOptions?,
-                             callback: (VisionResult) -> Unit) {
+                             callback: (VisionResult) -> Unit,calibration: ReferenceCalibration? = null) {
         if (analyzing) { callback(VisionResult(null,0,VisionFailure.BUSY)); return }
         val token = epoch
         analyzing = true
@@ -335,9 +345,47 @@ class CloudAccessService : AccessibilityService() {
                     if (template != null) {
                         val selectedOptions = options ?: MatchOptions(
                             Region(0,0,frame.bitmap.width,frame.bitmap.height),
-                            shapeThreshold = .90,colorThreshold = .92)
+                            shapeThreshold = .90,colorThreshold = .92,
+                            scales = calibration?.scales(frame.bitmap.width,frame.bitmap.height) ?: listOf(.85,1.0,1.15))
                         vision.value.submit(frame,template,selectedOptions,deliverResult)
                     } else vision.value.probe(frame,deliverResult)
+                }
+            }
+        }
+    }
+
+    private fun analyzeOcrFrame(pkg: String,callback: (OcrResult) -> Unit) {
+        if (analyzing) { callback(OcrResult(emptyList(),0,VisionFailure.BUSY)); return }
+        val token = epoch
+        analyzing = true
+        requestCapture(pkg) { frame, _ ->
+            val initial = if (frame != null) try { snapshot(pkg) } catch (e: Exception) {
+                journal.record(ErrorCode.VISION_FAILED,e); null
+            } else null
+            if (frame == null || initial == null) {
+                analyzing = false
+                callback(OcrResult(emptyList(),0,VisionFailure.CAPTURE_FAILED))
+            } else {
+                var delivered = false
+                val timeout = Runnable {
+                    if (!delivered) {
+                        delivered = true
+                        // Keep the analysis gate held until ML Kit completes/relinquishes its bitmap.
+                        callback(OcrResult(emptyList(),15000,VisionFailure.UNAVAILABLE))
+                    }
+                }
+                main.postDelayed(timeout,15000)
+                OcrEngine.recognize(frame,journal) { result ->
+                    analyzing = false
+                    main.removeCallbacks(timeout)
+                    if (!delivered) {
+                        delivered = true
+                        val valid = token == epoch && service === this && !paused && target == pkg &&
+                            (try { snapshot(pkg) == initial } catch (e: Exception) {
+                                journal.record(ErrorCode.VISION_FAILED,e); false
+                            })
+                        callback(if (valid) result else OcrResult(emptyList(),result.elapsedMs,VisionFailure.STALE))
+                    }
                 }
             }
         }

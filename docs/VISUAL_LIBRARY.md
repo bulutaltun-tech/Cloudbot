@@ -1,14 +1,27 @@
-# Visual reference library
+# Local visual reference library — Build 14
 
-The user supplies their own already-cropped reference images through Android's document picker.
-Settings > Görsel kütüphane maps each of the catalog's topics to an optional reference.
-There is one local reference slot per topic; importing replaces the selected topic's previous image.
-The user can explicitly select, replace or delete a reference. No game artwork is bundled.
+Settings > Görsel kütüphane maps the existing catalog's topics and product/machine states
+to optional references. The library counter counts actual local PNG files, not catalog entries.
 
-- References are stored in private no-backup storage with a stable SHA-256 key based on the module and topic.
-- Import accepts a bounded stream (8 MiB), verifies decoded dimensions (16–1024 pixels per edge, at most 256,000 pixels) and writes normalized PNG atomically. Original metadata and the document URI are not retained.
-- The overlay has a manual selected-reference comparison button. A user-started valid session and the existing window capture restrictions remain required. A single selected reference is checked via OpenCV's bounded matcher, using both shape (.90) and HSV (.92) thresholds.
-- A candidate is not proof of object identity; failure or no sufficiently strong match stays unavailable/unknown. No touch, drag, automated action, background polling, spending, or protected-screen bypass is added.
-- No screenshots are stored by the matcher; only explicitly supplied reference images persist. Native image resources are recycled/released using existing engine ownership conventions.
-- Matching has a 4 million search-pixel budget. Larger frames fail rather than silently searching a partial screen.
-- This is a single-reference comparison system, not a trained detector or a multi-object recognizer. Actual recognition accuracy requires user-supplied references and a device test. No build or runtime validation yet.
+1. Take your own permitted screenshot or choose an already cropped reference.
+2. Open Ayarlar > Görsel kütüphane, choose a module/topic or product/machine state,
+   and choose Görsel ekle / Görseli değiştir.
+3. Drag a rectangle around the object in the downsampled preview. Save only a valid patch:
+   at least 16 × 16, each edge at most 1024 pixels, total area at most 256,000 pixels.
+4. The crop is decoded from the original screenshot dimensions. The preview and source
+   are not stored by CloudBot. Full screenshots are limited to 24 MiB / 16 million pixels.
+   A small pre-cropped image may be saved whole.
+5. Confirm, select for manual testing, and test on the target screen. Keep reference
+   variants such as before/after distinct. Delete or replace an inaccurate reference.
+
+Stored PNGs are in private no-backup app storage, keyed by the same SHA-256 topic identity.
+An optional screenshot dimension hint is saved separately, not the URI or source image.
+The PNG write is atomic. Existing Build 13 references remain compatible.
+An 8 MiB decoded-reference cache is bounded, invalidated on replacement/deletion,
+and cleared under memory pressure. Callers only receive independent recyclable copies.
+
+There is one reference per topic/state; no external game assets are bundled or downloaded.
+Real game reference count in a clean install is zero until the user supplies reference images.
+Manual multi-instance detection shows bounded candidates, not verified identities.
+The automation batch still refuses ambiguous or conflicting matches and keeps its strict thresholds.
+See VISION.md for technical limits and device verification requirements.

@@ -24,7 +24,14 @@ class CloudBotApplication : Application() {
         }
     }
 
-    val visualReferences by lazy { VisualReferenceStore(this) }
+    private val referencesDelegate = lazy { VisualReferenceStore(this) }
+    val visualReferences by referencesDelegate
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            referencesDelegate.isInitialized()) visualReferences.clearCache()
+    }
 
     val farmCatalog: FarmCatalog? by lazy {
         try { FarmCatalog.load(this) }
