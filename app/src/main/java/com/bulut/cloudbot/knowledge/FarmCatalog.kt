@@ -62,8 +62,8 @@ class FarmCatalog private constructor(
 
     companion object {
         private fun android.database.Cursor.intOrNull(index: Int): Int? = if (isNull(index)) null else getInt(index)
-        private const val ASSET = "knowledge/farm_catalog_v9.sqlite"
-        private const val SHA256 = "45e5d2ae23f7a2821af88098b7fb3bafe9ff25082f0ad43486c166b9f41f0b94"
+        private const val ASSET = "knowledge/farm_catalog_v10.sqlite"
+        private const val SHA256 = "1432bdc0b9c996f1e705065fde2f72006a509b06908dbf55426c93c2cf1ce7c2"
         private fun digest(file: File): String {
             val sha = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -79,7 +79,7 @@ class FarmCatalog private constructor(
 
         @Synchronized
         private fun database(context: Context): SQLiteDatabase {
-            val file = File(context.noBackupFilesDir,"farm_catalog_v9.sqlite")
+            val file = File(context.noBackupFilesDir,"farm_catalog_v10.sqlite")
             if (!file.isFile || digest(file) != SHA256) {
                 val staging = File.createTempFile("farm_catalog_", ".tmp", context.noBackupFilesDir)
                 try {
