@@ -27,7 +27,10 @@ jobs:
         with:
           gradle-version: '8.13'
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: 'false'
       - name: Prepare permanent signing key
         env:
           CLOUDBOT_KEYSTORE_B64: ${{ secrets.CLOUDBOT_KEYSTORE_B64 }}
@@ -45,6 +48,10 @@ jobs:
           test -s "$key"
           fingerprint="$(keytool -exportcert -alias cloudbot -keystore "$key" -storetype PKCS12 -storepass:env CLOUDBOT_KEYSTORE_PASSWORD | sha256sum | cut -d ' ' -f 1)"
           [[ "$fingerprint" =~ ^[0-9a-f]{64}$ ]]
+          if [[ "$fingerprint" != "0a5d5f521c32dc7b991b37d3d2cd111e8454c71a4bcb4ff65977f81370c905e6" ]]; then
+            echo "::error::Permanent signing certificate fingerprint does not match CloudBot."
+            exit 1
+          fi
           printf 'CLOUDBOT_KEYSTORE_PATH=%s\nCLOUDBOT_SIGNER_SHA256=%s\n' "$key" "$fingerprint" >> "$GITHUB_ENV"
       - name: Unit tests, lint and signed release APK
         env:
