@@ -371,8 +371,8 @@ class MainActivity : Activity() {
         val db = cloudApp.farmCatalog ?: return
         val groups = listOf("farm_animal" to "Çiftlik hayvanları", "pet" to "Evcil hayvanlar",
             "sanctuary" to "Koruma alanı", "town_building" to "Kasaba hizmet binaları",
-            "area" to "Bölgeler", "tree_crop" to "Meyve ağaçları ve çalılar", "event" to "Etkinlik türleri", "fish_species" to "Balık türleri", "town_visitor" to "Kasaba ziyaretçileri")
-        ui.dialog("Oyun bilgileri", "Yalnızca doğrulanmış statik bilgiler; güncel etkinlik takvimi değildir.", groups.map { (kind, label) ->
+            "area" to "Bölgeler", "tree_crop" to "Meyve ağaçları ve çalılar", "event" to "Etkinlik türleri", "fish_species" to "Balık türleri", "town_visitor" to "Kasaba ziyaretçileri", "upcoming_feature" to "Duyurulan gelecek özellikler")
+        ui.dialog("Oyun bilgileri", "Kaynaklı statik gözlemler; topluluk raporları, çelişkiler ve gelecek önizlemeleri ayrı belirtilir. Güncel etkinlik takvimi değildir.", groups.map { (kind, label) ->
             val entries = db.domains.filter { it.category == kind }
             "$label (${entries.size})" to {
                 ui.dialog(label, "Bir kayıt seç.", entries.map { entry ->
@@ -381,7 +381,8 @@ class MainActivity : Activity() {
                         entry.level?.let { details.add("Bölge veya erişim seviyesi: $it") }
                         entry.reputationLevel?.let { details.add("İtibar seviyesi: $it") }
                         entry.facts.forEach { fact -> details.add("${fact.field}: ${fact.value} ${fact.unit}") }
-                        details.add("Kaynak: ${entry.source}")
+                        details.add("Kayıt kaynağı: ${entry.source}")
+                        entry.facts.map { it.source }.distinct().filter { it != entry.source }.forEach { details.add("Ek bilgi kaynağı: $it") }
                         ui.dialog(entry.name,details.joinToString("\n"),emptyList())
                     }
                 })
