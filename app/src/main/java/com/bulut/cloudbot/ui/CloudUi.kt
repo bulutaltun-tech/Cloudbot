@@ -170,7 +170,25 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask,mask)
+            // The Activity decor may not have a ViewRoot yet during onCreate.
+            // Use the attached content view's controller, never PhoneWindow's early getter.
+            shell.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) {
+                    view.removeOnAttachStateChangeListener(this)
+                    view.post {
+                        if (Build.VERSION.SDK_INT >= 30 && view.isAttachedToWindow && !activity.isDestroyed) {
+                            try {
+                                view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else mask,mask)
+                            } catch (_: NullPointerException) {
+                                // An OEM may still delay its controller; keep platform theme colors.
+                                android.util.Log.w("CloudBot","System bar controller not ready")
+                            }
+                            view.requestApplyInsets()
+                        }
+                    }
+                }
+                override fun onViewDetachedFromWindow(view: View) = Unit
+            })
             shell.root.setOnApplyWindowInsetsListener { v, i ->
                 val bars = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val ime = i.getInsets(WindowInsets.Type.ime())
