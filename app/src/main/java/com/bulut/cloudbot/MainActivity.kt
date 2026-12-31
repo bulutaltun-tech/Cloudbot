@@ -23,10 +23,11 @@ import com.bulut.cloudbot.ui.CloudTextStyle
 import com.bulut.cloudbot.ui.ThemeMode
 import com.bulut.cloudbot.knowledge.CatalogItem
 import com.bulut.cloudbot.vision.VisualReference
+import com.bulut.cloudbot.vision.QwenVision
 import com.bulut.cloudbot.update.UpdatePhase
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, QWEN }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var startupRecovery = false
@@ -44,6 +45,9 @@ class MainActivity : Activity() {
         if (resumed && !isFinishing && !isDestroyed && page == Page.UPDATE) render()
     }
     private val errors get() = (application as CloudBotApplication).errors
+    private val qwenChanged: () -> Unit = {
+        if (resumed && !isFinishing && !isDestroyed && page == Page.QWEN) render()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         mode = ThemeMode.from(preferences.getString("theme", null))
@@ -66,6 +70,7 @@ class MainActivity : Activity() {
         }
         ui = CloudUi(this,dark)
         cloudApp.updates.addListener(updateChanged)
+        cloudApp.qwenVision.addListener(qwenChanged)
         val priorCrash = runCatching { errors.read().firstOrNull { it.code == ErrorCode.APP_CRASH } }.getOrNull()
         if (priorCrash != null && priorCrash.timeMillis > preferences.getLong("recovered_crash_at",0L)) {
             showStartupRecovery()
@@ -104,12 +109,18 @@ class MainActivity : Activity() {
         resumed = false
         super.onPause()
     }
+    override fun onStop() {
+        if (page == Page.QWEN && cloudApp.qwenVision.state.busy) cloudApp.qwenVision.cancel()
+        super.onStop()
+    }
     override fun onDestroy() {
+        cloudApp.qwenVision.removeListener(qwenChanged)
         cropDialog?.dismiss()
         cloudApp.updates.removeListener(updateChanged)
         super.onDestroy()
     }
     private fun navigate(destination: Page) {
+        if (page == Page.QWEN && destination != Page.QWEN) cloudApp.qwenVision.cancel()
         page = destination
         // Navigation changes the Activity's page only; panel launch is a separate action.
         render()
@@ -233,6 +244,8 @@ class MainActivity : Activity() {
             renderKnowledge(shell)
         } else if (page == Page.VISUAL) {
             renderVisualLibrary(shell)
+        } else if (page == Page.QWEN) {
+            renderQwen(shell)
         } else if (page == Page.UPDATE) {
             renderUpdate(shell)
         } else if (page == Page.SETTINGS) {
@@ -270,6 +283,9 @@ class MainActivity : Activity() {
                 navigate(Page.VISUAL)
             })
             ui.add(shell.body,visuals)
+            val qwen = ui.card()
+            ui.add(qwen,ui.setting("Görsel yapay zekâ","Qwen3-VL · Test",R.drawable.ic_info) { navigate(Page.QWEN) })
+            ui.add(shell.body,qwen)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {
@@ -308,6 +324,42 @@ class MainActivity : Activity() {
             ui.add(shell.body,state)
         }
         ui.attach(this,shell)
+    }
+
+    private fun renderQwen(shell: CloudUi.Shell) {
+        val engine=cloudApp.qwenVision
+        val state=engine.state
+        ui.add(shell.body,ui.text("Görsel yapay zekâ",CloudTextStyle.TITLE))
+        ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+        val panel=ui.card()
+        ui.add(panel,ui.text("Qwen3-VL 2B • Q4",CloudTextStyle.SUBTITLE))
+        ui.add(panel,ui.text("Yerel CPU çıkarımı. Model yaklaşık 1,55 GB; APK dışı. İnternet yalnızca indirme için gerekir. Seçilen görüntü telefonda kalır. Otomatik dokunma yok."))
+        ui.add(panel,ui.text(state.text,CloudTextStyle.CAPTION))
+        if (!engine.supported) {
+            ui.add(panel,ui.text("Android 28+ ARM64 gereklidir."))
+        } else if (state.busy) {
+            ui.add(panel,ui.button("Durdur",CloudKind.SECONDARY) { engine.cancel() })
+        } else {
+            ui.add(panel,ui.button(if (engine.installed) "Modeli doğrula" else "Modeli indir") { engine.download() })
+            if (engine.installed) {
+                ui.add(panel,ui.button("Koordinat örnek testi",CloudKind.SECONDARY) { engine.coordinateTest() })
+                ui.add(panel,ui.button("Ekran görüntüsü: sahne ve karar",CloudKind.SECONDARY) { pickQwen(81) })
+                ui.add(panel,ui.button("Ekran görüntüsü: sayaç ve OCR",CloudKind.SECONDARY) { pickQwen(82) })
+                ui.add(panel,ui.button("Ekran görüntüsü: sonuç inceleme",CloudKind.SECONDARY) { pickQwen(83) })
+            }
+        }
+        if (state.result.isNotBlank()) ui.add(panel,ui.text(state.result))
+        ui.add(shell.body,panel)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickQwen(code: Int) {
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            },code)
+        } catch(e: Exception) { reportActionFailure(ErrorCode.QWEN_FAILED,e) }
     }
 
     private fun renderKnowledge(shell: CloudUi.Shell) {
@@ -585,6 +637,18 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode in 81..83) {
+            val uri=data?.data
+            if (resultCode==RESULT_OK && uri!=null && page==Page.QWEN) {
+                val task=when(requestCode) {
+                    82 -> QwenVision.Task.OCR
+                    83 -> QwenVision.Task.VERIFY
+                    else -> QwenVision.Task.SCENE
+                }
+                cloudApp.qwenVision.analyze(uri,task)
+            }
+            return
+        }
         if (requestCode != 72) return
         val ref = pendingReference
         pendingReference = null

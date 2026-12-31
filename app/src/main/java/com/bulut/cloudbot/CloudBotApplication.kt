@@ -58,6 +58,7 @@ class CloudBotApplication : Application() {
         visualReferences.selectedId()?.let { reference(it) }
 
     val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
+    val qwenVision by lazy { com.bulut.cloudbot.vision.QwenVision(this,errors) }
 
     override fun onCreate() {
         super.onCreate()

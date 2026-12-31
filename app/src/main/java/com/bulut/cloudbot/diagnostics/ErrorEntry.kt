@@ -17,6 +17,7 @@ enum class ErrorCode(val id: String, val module: String, val description: String
     DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız."),
     KNOWLEDGE_FAILED("CB-KNOW-001", "Bilgi kataloğu", "Mekanik kataloğu okunamadı."),
     REFERENCE_FAILED("CB-VIS-002", "Görsel kütüphane", "Görsel referans işlemi başarısız."),
+    QWEN_FAILED("CB-AI-001", "Yerel görsel yapay zekâ", "Qwen indirme veya çıkarım işlemi başarısız."),
     UPDATE_FAILED("CB-UPD-001", "Güncelleme", "Güncelleme işlemi başarısız."),
     UPDATE_AUTH_MISSING("CB-UPD-002", "Güncelleme", "GitHub erişimi reddedildi; kayıtlı veya oturumluk anahtar yok."),
     UPDATE_AUTH_REJECTED("CB-UPD-003", "Güncelleme", "GitHub HTTP 401: anahtar geçersiz, iptal edilmiş veya süresi dolmuş."),
