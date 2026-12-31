@@ -1,0 +1,16 @@
+# match ID substring|feed|cycle hours|XP|source
+elephant|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/olifant
+giraffe|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/giraffe
+hippo|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/nijlpaard
+zebra|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/zebra
+gorilla|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/gorilla
+reindeer|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/rendier
+arctic_fox|meat_bucket|10|25|https://www.hooidag.nl/reservaat/poolvos
+cheetah|meat_bucket|10|25|https://www.hooidag.nl/reservaat/cheeta
+walrus|meat_bucket|10|25|https://www.hooidag.nl/reservaat/walrus
+meerkat|meat_bucket|10|25|https://www.hooidag.nl/reservaat/stokstaartje
+penguin|meat_bucket|10|25|https://www.hooidag.nl/reservaat/pinquin
+ostrich|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/struisvogel
+capybara|wheat_bundle|10|25|https://fermopedia.su/data/%D0%9A%D0%B0%D0%BF%D0%B8%D0%B1%D0%B0%D1%80%D1%8B
+panda|wheat_bundle|10|25|https://www.hooidag.nl/reservaat/panda
+rhino||||https://www.hooidag.nl/reservaat
