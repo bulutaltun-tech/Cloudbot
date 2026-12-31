@@ -38,6 +38,8 @@ class CloudBotApplication : Application() {
         catch (e: Exception) { errors.record(ErrorCode.KNOWLEDGE_FAILED,e); null }
     }
 
+    val inventory by lazy { com.bulut.cloudbot.knowledge.InventoryStore(this) }
+
     fun knownReference(moduleId: String, topic: String): VisualReference? {
         if (moduleId == "catalog_products" || moduleId == "catalog_machines")
             return farmCatalog?.reference(moduleId,topic)

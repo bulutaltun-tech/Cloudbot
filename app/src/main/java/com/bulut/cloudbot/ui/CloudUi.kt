@@ -361,6 +361,32 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         return d
     }
 
+    fun inventoryDialog(title: String, current: Int?, onSave: (Int) -> Unit, onForget: () -> Unit) {
+        val d = Dialog(ctx)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = card()
+        add(panel,text(title,CloudTextStyle.SUBTITLE))
+        add(panel,text("Oyunda gördüğün adedi gir. 0 gerçek sıfırdır; bilinmeyen için Kaydı unut seç.",CloudTextStyle.CAPTION))
+        val field = input("Adet").apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            current?.let { setText(it.toString()) }
+        }
+        add(panel,field)
+        val status = text("",CloudTextStyle.CAPTION)
+        add(panel,status)
+        add(panel,button("Kaydet",CloudKind.PRIMARY) {
+            val value = field.text.toString().toIntOrNull()
+            if (value == null || value !in 0..1_000_000) status.text = "0–1.000.000 arasında adet gir."
+            else { d.dismiss(); onSave(value) }
+        })
+        add(panel,button("Kaydı unut",CloudKind.SECONDARY) { d.dismiss(); onForget() })
+        add(panel,button("İptal",CloudKind.SECONDARY) { d.dismiss() })
+        d.setContentView(ScrollView(ctx).apply { addView(panel) })
+        d.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        d.show()
+        d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
+    }
+
     fun dialog(title: String, details: String, options: List<Pair<String, () -> Unit>>) {
         val d = Dialog(ctx)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)

@@ -362,7 +362,7 @@ class MainActivity : Activity() {
                 } else showCatalogItems(label,items)
             }
         } + ("OpenCV test görsellerini doğrula" to { testCatalogCalibration() })
-        ui.dialog("Çevrimdışı ürün kataloğu","Topluluk kaynaklarından araştırılan normal süreler. Seviye erişim garantisi değildir. Eksik tarifler tamamlanmış sayılmaz. Oyun görsellerini kendi kırptığın izinli materyallerden ekleyebilirsin.",options)
+        ui.dialog("Çevrimdışı ürün kataloğu","Topluluk kaynaklarından araştırılan normal süreler ve azami satış fiyatları. Seviye erişim garantisi değildir. Stoklar elle girilir; eski kayıtlar bilinmiyor sayılır. Eksik tarifler tamamlanmış sayılmaz.",options)
     }
 
     private fun showCatalogItems(title: String,items: List<CatalogItem>) {
@@ -378,11 +378,27 @@ class MainActivity : Activity() {
             "Normal süre: " + (item.minutes?.let { "$it dakika" } ?: "Belirtilmedi")
         )
         item.machineId?.let { details.add("Makine: " + (db.item(it)?.name ?: it)) }
+        item.buildCoins?.let { details.add("İlk makine maliyeti: $it altın") }
+        item.maxPrice10?.let { details.add("Yol kenarı dükkânı azami 10 adet: $it altın") }
+        if (item.kind == "manufactured") details.add("Parti çıktısı: " + (item.batchOutput?.toString() ?: "Bilinmiyor"))
+        val inventory = try { cloudApp.inventory.snapshot() } catch (e: Exception) {
+            errors.record(ErrorCode.KNOWLEDGE_FAILED,e); emptyMap()
+        }
+        val stock = inventory[item.id]
+        if (item.kind != "machine") details.add("Son elle bildirilen adet: " + (stock?.amount?.toString() ?: "Bilinmiyor"))
+        val availability = com.bulut.cloudbot.knowledge.InventoryAssessment.assess(db.ingredients(item.id),inventory,System.currentTimeMillis()).associateBy { it.itemId }
         if (item.kind == "manufactured") {
             details.add(if (item.recipeComplete) "Malzemeler:" else "Tarif henüz doğrulanmadı.")
             db.ingredients(item.id).forEach { ingredient ->
-                details.add("${ingredient.quantity} × " + (db.item(ingredient.itemId)?.name ?: ingredient.itemId))
+                val state = availability[ingredient.itemId]
+                val status = when (state?.state) {
+                    com.bulut.cloudbot.knowledge.IngredientState.SUFFICIENT -> "bildirilen stok yeterli"
+                    com.bulut.cloudbot.knowledge.IngredientState.SHORTAGE -> "bildirilen stok eksik"
+                    else -> "stok bilinmiyor/eski"
+                }
+                details.add("${ingredient.quantity} × " + (db.item(ingredient.itemId)?.name ?: ingredient.itemId) + " • " + status)
             }
+            details.add("Bağlı malzeme türü: " + db.dependencies(item.id).size)
             db.ingredients(item.id).map { it.source }.distinct().forEach { details.add("Tarif kaynağı: $it") }
         }
         details.add("Kaynak: " + item.source)
@@ -390,7 +406,19 @@ class MainActivity : Activity() {
             val name = if (ref.topic.endsWith(":before")) "Başlangıç görseli" else "Sonuç görseli"
             (name + if (cloudApp.visualReferences.has(ref)) " • Yerel görsel var" else " • Eksik") to { showReference(ref) }
         }
-        ui.dialog(item.name,details.joinToString("\n"),options)
+        val stockOptions = if (item.kind == "machine") emptyList() else listOf("Stok adedini güncelle" to {
+            ui.inventoryDialog(item.name,stock?.amount,{ qty ->
+                try { cloudApp.inventory.save(item,qty); showCatalogItem(item) }
+                catch (e: Exception) { reportActionFailure(ErrorCode.KNOWLEDGE_FAILED,e) }
+            },{
+                try { cloudApp.inventory.forget(item.id); showCatalogItem(item) }
+                catch (e: Exception) { reportActionFailure(ErrorCode.KNOWLEDGE_FAILED,e) }
+            })
+        })
+        val ingredientOptions = db.ingredients(item.id).mapNotNull { ingredient ->
+            db.item(ingredient.itemId)?.let { dependency -> ("Malzeme: " + dependency.name) to { showCatalogItem(dependency) } }
+        }
+        ui.dialog(item.name,details.joinToString("\n"),stockOptions + ingredientOptions + options)
     }
 
     private fun testCatalogCalibration() {
