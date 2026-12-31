@@ -20,7 +20,9 @@ jobs:
       - name: Strict UI gate
         run: python3 scripts/check_theme_gate.py
       - name: Offline catalog integrity and seed checks
-        run: python3 scripts/build_farm_catalog.py --check
+        run: |
+          python3 scripts/build_farm_catalog.py --check
+          python3 scripts/build_catalog_v3.py --check
       - name: Binary delta round-trip tests
         run: python3 scripts/test_delta.py
       - uses: actions/setup-java@v4
@@ -67,12 +69,12 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           import hashlib
-          path = Path("app/src/main/assets/knowledge/farm_catalog_v2.sqlite")
+          path = Path("app/src/main/assets/knowledge/farm_catalog_v3.sqlite")
           data = path.read_bytes()
           digest = hashlib.sha256(data).hexdigest()
           assert digest in Path("app/src/main/java/com/bulut/cloudbot/knowledge/FarmCatalog.kt").read_text()
           with ZipFile("app/build/outputs/apk/release/app-release.apk") as apk:
-              assert apk.read("assets/knowledge/farm_catalog_v2.sqlite") == data
+              assert apk.read("assets/knowledge/farm_catalog_v3.sqlite") == data
           print("Embedded SQLite catalog verified: " + digest)
           PY
       - name: Verify and publish APK directly

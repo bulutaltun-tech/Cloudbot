@@ -375,11 +375,27 @@ class MainActivity : Activity() {
         val db = cloudApp.farmCatalog ?: return
         val details = mutableListOf(
             "Seviye: " + (item.level?.toString() ?: "Doğrulanmadı"),
-            "Normal süre: " + (item.minutes?.let { "$it dakika" } ?: "Belirtilmedi")
+            "Normal süre: " + (item.minutes?.let { "$it dakika" } ?: if (item.productionSeconds == 0) "Anlık" else "Belirtilmedi")
         )
         item.machineId?.let { details.add("Makine: " + (db.item(it)?.name ?: it)) }
         item.buildCoins?.let { details.add("İlk makine maliyeti: $it altın") }
-        item.maxPrice10?.let { details.add("Yol kenarı dükkânı azami 10 adet: $it altın") }
+        item.unitPrice?.let { details.add(if (it == 0) "Yol kenarı dükkânında satılmaz" else "Azami tek ürün fiyatı: $it altın") }
+        item.maxPrice10?.takeIf { it > 0 }?.let { details.add("Yol kenarı dükkânı azami 10 adet: $it altın") }
+        item.price10Source?.let { details.add("10 adet fiyat kaynağı: $it") }
+        item.xpMin?.let { details.add("XP: " + if (item.xpMax != null && item.xpMax != it) "$it–${item.xpMax}" else it.toString()) }
+        item.buildSeconds?.let { details.add("İnşa süresi: $it saniye") }
+        item.footprint?.let { details.add("Alan: $it") }
+        item.reputationLevel?.let { details.add("Kasaba itibar seviyesi: $it") }
+        item.origin?.let { details.add("Üretim kaynağı: " + it.replace('_',' ')) }
+        item.wikiName?.let { details.add("Wiki kayıt adı: " + it.replace('_',' ')) }
+        db.machineInstances(item.id).drop(1).forEach { instance ->
+            details.add("Makine #${instance.ordinal}: Sv. ${instance.level}, ${instance.cost ?: "Bilinmiyor"} altın")
+        }
+        db.acquisitionRequirements(item.id).groupBy { it.optionGroup }.forEach { (group, requirements) ->
+            details.add("Edinme seçeneği $group: " + requirements.joinToString { r ->
+                "${r.quantity} × " + (db.item(r.itemId)?.name ?: r.itemId)
+            })
+        }
         if (item.kind == "manufactured") details.add("Parti çıktısı: " + (item.batchOutput?.toString() ?: "Bilinmiyor"))
         val inventory = try { cloudApp.inventory.snapshot() } catch (e: Exception) {
             errors.record(ErrorCode.KNOWLEDGE_FAILED,e); emptyMap()

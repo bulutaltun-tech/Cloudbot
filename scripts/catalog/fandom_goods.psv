@@ -1,0 +1,424 @@
+wheat|field|1|3|2|1|wheat:1
+egg|chicken|1|18|20|2|chicken_feed:1
+corn|field|2|7|5|1|corn:1
+chicken_feed|feed_mill|2|7|5|1|corn:1 wheat:2
+bread|bakery|4|21|5|3|wheat:3
+soybean|field|5|10|20|2|soybean:1
+cow_feed|feed_mill|6|14|10|2|corn:1 soybean:2
+milk|cow|6|32|60|3|cow_feed:1
+cream|dairy|6|50|20|6|milk:1
+sugarcane|field|7|14|30|3|sugarcane:1
+corn_bread|bakery|7|72|30|8|corn:2 egg:2
+brown_sugar|sugar_mill|7|32|20|4|sugarcane:1
+popcorn|popcorn_pot|8|32|30|4|corn:2
+carrot|field|9|7|10|2|carrot:1
+butter|dairy|9|82|30|10|milk:2
+pancake|bbq_grill|9|108|30|13|brown_sugar:1 egg:3
+pig_feed|feed_mill|10|14|20|2|carrot:2 soybean:1
+bacon|pig|10|50|240|5|pig_feed:1
+cookie|bakery|10|104|60|13|brown_sugar:1 egg:2 wheat:2
+bacon_and_eggs|bbq_grill|11|201|60|24|bacon:2 egg:4
+cheese|dairy|12|122|60|15|milk:3
+indigo|field|13|25|120|5|indigo:1
+white_sugar|sugar_mill|13|50|40|6|sugarcane:2
+carrot_pie|pie_oven|14|82|60|10|carrot:3 egg:1 wheat:2
+pumpkin|field|15|32|180|6|pumpkin:1
+pumpkin_pie|pie_oven|15|158|120|19|egg:1 pumpkin:3 wheat:2
+apple|apple_tree|15|39|960|7|-
+sheep_feed|feed_mill|16|14|30|3|soybean:1 wheat:3
+wool|sheep|16|54|360|5|sheep_feed:1
+buttered_popcorn|popcorn_pot|16|126|60|15|butter:1 corn:2
+sweater|loom|17|151|120|18|wool:2
+cotton|field|18|28|150|6|cotton:1
+bacon_pie|pie_oven|18|219|180|26|bacon:3 egg:1 wheat:2
+syrup|sugar_mill|18|90|90|11|sugarcane:4
+cotton_fabric|loom|18|108|30|13|cotton:3
+hamburger|bbq_grill|18|180|120|22|bacon:2 bread:2
+raspberries|raspberry_bush|19|46|1080|9|-
+raspberry_muffin|bakery|19|140|45|17|egg:1 raspberry:2 wheat:2
+blue_woolly_hat|loom|19|111|60|13|indigo:1 wool:1
+cotton_shirt|sewing_machine|19|241|45|29|cotton_fabric:2
+blue_sweater|loom|20|208|180|25|indigo:2 wool:2
+carrot_cake|cake_oven|21|165|90|20|brown_sugar:1 butter:1 carrot:2
+wooly_chaps|sewing_machine|21|309|90|37|cotton_fabric:1 wool:3
+cherries|cherry_tree|22|68|1620|13|-
+cream_cake|cake_oven|23|219|180|26|cream:1 white_sugar:1 wheat:5
+red_berry_cake|cake_oven|23|255|60|31|cherry:2 egg:1 milk:1 raspberry:1
+cheesecake|cake_oven|24|284|240|34|cheese:1 cookie:1
+silver_ore|mine|24|18|0|5|-
+gold_ore|mine|24|21|0|6|-
+platinum_ore|mine|24|32|0|7|-
+silver_bar|smelter|24|147|480|18|silver_ore:3
+chili_pepper|field|25|36|240|7|chili_pepper:1
+black_bean|field|25|7|10|2|black_bean:1
+chili_popcorn|popcorn_pot|25|122|120|15|chili_pepper:2 corn:2
+gold_bar|smelter|25|180|720|21|gold_ore:3
+platinum_bar|smelter|25|205|960|24|platinum_ore:3
+violet_dress|sewing_machine|25|327|135|39|cotton_fabric:2 indigo:1 raspberry:1
+lamb_feed|feed_mill|25|18|10|4|black_bean:2 soybean:2
+lamb_chop|lamb|25|36|30|4|lamb_feed:1
+grilled_lamb_skewer|bbq_grill|25|90|20|11|lamb_chop:2
+blackberries|blackberry_bush|26|82|1920|16|-
+blackberry_muffin|bakery|26|226|45|27|blackberry:2 egg:2 wheat:1
+carrot_juice|juice_press|26|46|30|6|carrot:3
+red_lure|lure_workbench|27|0|90|1|-
+green_lure|lure_workbench|27|0|75|2|green_voucher:1
+blue_lure|lure_workbench|27|0|60|3|blue_voucher:1
+purple_lure|lure_workbench|27|0|45|4|purple_voucher:1
+gold_lure|lure_workbench|27|0|30|5|gold_voucher:1
+fish_fillet|fish|27|54|0|4-20|lure:1 or_fishing_net:1
+fish_burger|bbq_grill|27|226|120|27|bread:2 chili_pepper:1 fish_fillet:2
+apple_pie|pie_oven|28|270|150|32|apple:3 egg:1 syrup:1 wheat:2
+fish_pie|pie_oven|28|226|120|27|egg:1 fish_fillet:3 wheat:2
+apple_juice|juice_press|28|129|120|15|apple:2
+vanilla_ice_cream|ice_cream_maker|29|172|120|20|cream:1 milk:1 white_sugar:1
+tomato|field|30|43|360|8|tomato:1
+roasted_tomatoes|bbq_grill|30|118|90|14|tomato:2
+cherry_juice|juice_press|30|216|150|26|cherry:2
+fishing_net|net_maker|30|0|240|7|-
+mystery_net|net_maker|30|0|180|7|diamond:5
+blueberries|blueberry_bush|30|82|2040|16|-
+tomato_juice|juice_press|31|162|90|19|tomato:3
+berry_juice|juice_press|31|205|180|24|blackberry:1 raspberry:1
+blueberry_cheesecake|cake_oven|31|500|240|60|cheesecake:1 blueberries:2
+goat_feed|feed_mill|32|14|40|3|carrot:2 corn:1 wheat:1
+goat_milk|goat|32|64|480|6|goat_feed:1
+lamb_doner_wrap|doner_kebab_stand|32|173|20|20|grilled_lamb_skewer:1 tomato:1 bread:1
+spicy_bean_doner|doner_kebab_stand|32|472|30|56|black_bean:3 chili_pepper:3 cheese:2 corn_bread:1
+goat_cheese|dairy|33|162|90|19|goat_milk:2
+pizza|bakery|33|190|15|23|cheese:1 tomato:1 wheat:2
+coal|mine|33|10|0|3|-
+refined_coal|smelter|33|108|360|13|coal:3
+cherry_popsicle|ice_cream_maker|33|352|180|42|cherry_juice:1 syrup:1
+blueberry_muffin|bakery|33|230|45|28|wheat:1 egg:2 blueberries:2
+strawberries|field|34|50|480|10|strawberry:1
+feta_pie|pie_oven|34|223|90|26|egg:1 goat_cheese:1 wheat:2
+iron_ore|mine|34|14|0|4|-
+iron_bar|smelter|34|129|420|15|iron_ore:3
+strawberry_ice_cream|ice_cream_maker|34|331|240|40|cream:1 milk:1 strawberry:3 white_sugar:1
+wheat_bundle|feed_mill|34 (Rep. 3)|50|90|10|wheat:75
+meat_bucket|feed_mill|34 (Rep. 3)|72|45|15|fish_fillet:3 carrot:5
+potato|field|35|36|220|7|potato:1
+strawberry_cake|cake_oven|35|316|180|38|cream:1 strawberry:2 wheat:3 white_sugar:1
+baked_potato|bbq_grill|35|298|35|36|cheese:1 chili_pepper:1 cream:1 potato:2
+apple_jam|jam_maker|35|219|360|26|apple:3
+chocolate_cake|cake_oven|36|320|120|38|brown_sugar:1 butter:1 cacao:2
+casserole|pie_oven|36|367|120|44|bacon:2 cheese:1 egg:2 potato:2
+cacaos|cacao_tree|36|86|2040|16|-
+raspberry_jam|jam_maker|36|252|420|30|raspberry:3
+spicy_pizza|bakery|37|226|15|27|cheese:1 chili_pepper:1 tomato:1 wheat:2
+blackberry_jam|jam_maker|37|388|480|46|blackberry:3
+potato_feta_cake|cake_oven|38|309|120|37|egg:4 goat_cheese:1 potato:1
+cherry_jam|jam_maker|38|334|420|40|cherry:3
+bracelet|jeweler|38|514|120|61|gold_bar:1 silver_bar:2
+potato_bread|bakery|39|284|45|34|butter:1 egg:3 potato:2 white_sugar:1
+shepherd_s_pie|pie_oven|39|280|100|34|bacon:2 carrot:2 potato:2 pumpkin:2
+chocolate_ice_cream|ice_cream_maker|39|342|150|41|cream:1 cacao:2 milk:1 white_sugar:1
+honeycomb|beehive_tree|39|68|0|8|-
+necklace|jeweler|39|727|180|87|gold_bar:1 platinum_bar:1 silver_bar:2
+honey|honey_extractor|39|154|20|19|honeycomb:2
+honey_popcorn|popcorn_pot|40|360|90|43|corn:2 honey:2
+diamond_ring|jeweler|40|824|240|98|diamond:1 gold_bar:2 platinum_bar:2
+fish_and_chips|bbq_grill|41|244|90|29|fish_fillet:2 potato:3
+iron_bracelet|jeweler|41|658|90|79|iron_bar:2 refined_coal:2 silver_bar:1
+coffee_beans|coffee_bush|42|64|1500|12|-
+espresso|coffee_kiosk|42|248|5|29|coffee_bean:3 white_sugar:1
+honey_apple_cake|cake_oven|42|482|200|57|apple:2 egg:2 honey:2 wheat:2
+caffe_latte|coffee_kiosk|43|219|10|26|coffee_bean:2 milk:1 white_sugar:1
+chocolate_popcorn|popcorn_pot|44|248|150|29|cacao:2 corn:2
+lobster_trap|net_maker|44|0|120|5|-
+lobster_tail|lobster_pool|44|201|360|24|lobster:1
+frutti_di_mare_pizza|bakery|45|403|15|48|cheese:1 fish_fillet:1 lobster_tail:1 wheat:2
+caffe_mocha|coffee_kiosk|45|291|15|35|coffee_bean:1 cream:1 cacao:2
+chamomile|field|45|10|20|2|chamomile:1
+soothing_pad|sewing_machine|45|324|60|39|cotton_fabric:2 wheat:5 chamomile:5
+raspberry_mocha|coffee_kiosk|46|259|30|31|cacao:1 coffee_bean:1 cream:1 raspberry:1
+lobster_soup|soup_kitchen|46|612|150|73|chili_pepper:2 cream:1 lobster_tail:2 tomato:1
+lamb_soup|soup_kitchen|46|180|120|21|grilled_lamb_skewer:1 potato:1 carrot:2
+hot_chocolate|coffee_kiosk|47|316|25|38|cacao:2 cream:1 milk:1 white_sugar:1
+tomato_soup|soup_kitchen|47|478|90|57|chili_pepper:1 goat_cheese:1 tomato_juice:1 tomato:2
+red_scarf|loom|48|288|150|34|strawberry:2 wool:2
+lobster_skewer|bbq_grill|48|417|40|50|chili_pepper:1 honey:1 lobster_tail:1
+beeswax|honey_extractor|48|234|45|28|honeycomb:3
+strawberry_candle|candle_maker|48|370|120|44|beeswax:1 strawberry:2
+rustic_bouquet|flower_shop|49|208|45|25|wheat:5 indigo:3 cotton:3
+pumpkin_soup|soup_kitchen|49|392|120|47|butter:1 carrot:2 honey:1 pumpkin:3
+asparagus|field|49|43|360|8|asparagus:1
+asparagus_quiche|pie_oven|49|302|120|36|asparagus:2 egg:2 cheese:1 wheat:4
+strawberry_jam|jam_maker|50|270|450|32|strawberry:3
+duck_trap|net_maker|50|0|60|3|-
+duck_feather|duck_salon|50|140|180|17|duck:1
+sesame|field|50|18|60|4|sesame:1
+sesame_ice_cream|ice_cream_maker|50|176|120|21|cream:1 sesame:3 brown_sugar:1
+caramel_apple|candy_machine|51|255|120|31|apple:1 syrup:2
+pillow|sewing_machine|51|676|180|81|cotton_fabric:2 duck_feather:3
+asparagus_soup|soup_kitchen|51|255|60|30|asparagus:3 cream:2
+toffee|candy_machine|52|176|90|21|butter:1 wheat:1 white_sugar:1
+raspberry_candle|candle_maker|52|360|105|43|beeswax:1 raspberry:2
+pineapple|field|52|14|30|3|pineapple:1
+pineapple_juice|juice_press|52|68|45|8|pineapple:3
+fish_soup|soup_kitchen|53|298|180|35|carrot:1 fish_fillet:2 milk:1 potato:3
+lily|field|53|21|90|5|lily:1
+soy_sauce|sauce_maker|54|154|180|19|soybean:9 wheat:1
+chocolate|candy_machine|54|460|1200|55|cacao:3 cream:1 white_sugar:1
+bean_dip|sauce_maker|54|453|40|15|black_bean:3 tomato:1 chili_pepper:1
+fancy_cake|cake_oven|54|450|15|49|cream_cake:1 lily:3 raspberry:3 gold_ore:1
+rice|field|56|18|45|3|rice:1
+sushi_roll|sushi_bar|56|489|60|58|fish_fillet:1 rice:15 soy_sauce:1
+olive|olive_tree|57|82|1440|17|-
+lollipop|candy_machine|57|342|720|41|cherry:1 strawberry:2 syrup:1
+lettuce|field|58|32|210|7|lettuce:1
+feta_salad|salad_bar|58|745|90|89|goat_cheese:2 lettuce:3 olive:2 roasted_tomatoes:1
+bean_salad|salad_bar|58|169|60|20|black_bean:3 tomato:1 lettuce:2 corn:1
+tower_doner_supreme|doner_kebab_stand|58|356|40|42|lamb_chop:3 corn_bread:1 goat_cheese:1 lettuce:3
+lobster_sushi|sushi_bar|59|637|60|76|lobster_tail:1 rice:15 soy_sauce:1
+blanket|sewing_machine|59|1098|210|131|cotton_fabric:3 duck_feather:5 pumpkin:1
+jelly_beans|candy_machine|60|684|1440|81|blackberry_jam:1 raspberry_jam:1 white_sugar:1
+olive_oil|sauce_maker|60|277|45|33|olive:3
+garlic|field|60|14|30|3|garlic:1
+garlic_bread|bbq_grill|60|198|15|24|bread:2 butter:1 garlic:4
+veggie_bagel|sandwich_bar|61|532|40|63|bread:2 lettuce:3 olive_oil:1 tomato:2
+mayonnaise|sauce_maker|62|367|15|44|egg:4 olive_oil:1
+blt_salad|salad_bar|62|723|105|86|bacon:2 lettuce:3 mayonnaise:1 roasted_tomatoes:1
+caramel_latte|coffee_kiosk|62|345|15|41|coffee_bean:2 toffee:1 milk:1
+peanuts|squirrel_house|62|234|0|43|-
+sunflower|field|63|21|90|5|sunflower:1
+egg_sushi|sushi_bar|63|550|120|66|brown_sugar:1 egg:4 rice:15 soy_sauce:1
+honey_peanuts|candy_machine|63|468|40|64|honey:1 peanuts:1
+seafood_salad|salad_bar|64|763|120|91|fish_fillet:1 lettuce:3 lobster_tail:1 mayonnaise:1
+berry_smoothie|smoothie_mixer|64|547|75|65|blackberry:3 strawberry:3 raspberry:3
+snack_mix|popcorn_pot|64|309|45|50|corn:2 sesame:1 peanuts:1
+bright_bouquet|flower_shop|65|338|20|40|sunflower:5 indigo:3 cotton:1 iron_ore:5
+bacon_toast|sandwich_bar|65|648|100|77|bacon:2 bread:2 lettuce:3 mayonnaise:1
+pineapple_cake|cake_oven|65|259|75|31|pineapple:3 egg:2 cherry:2 wheat:4
+chocolate_pie|pie_oven|65|514|75|70|wheat:3 cacao:3 egg:1 peanuts:1
+cabbage|field|65|18|45|3|cabbage:1
+cabbage_soup|soup_kitchen|65|270|90|32|cabbage:3 bacon:2 potato:2 carrot:2
+lemon|lemon_tree|66|93|1740|18|-
+lemon_curd|sauce_maker|66|378|25|45|butter:1 egg:2 lemon:2 white_sugar:1
+olive_dip|sauce_maker|66|468|45|56|olive:3 bread:2 lemon:1 fish_fillet:1
+egg_sandwich|sandwich_bar|66|583|80|69|bread:2 egg:2 lettuce:3 mayonnaise:1
+green_smoothie|smoothie_mixer|66|320|45|38|apple:1 lemon:1 lettuce:5
+fresh_pasta|pasta_maker|67|43|15|5|egg:1 wheat:2
+pasta_salad|salad_bar|67|759|150|90|fresh_pasta:4 lemon:2 olive_oil:1 tomato:2
+lemon_pie|pie_oven|67|446|135|53|egg:1 lemon_curd:1 wheat:2
+grilled_asparagus|bbq_grill|67|486|75|58|asparagus:5 bacon:3 lemon:1
+onion|field|68|39|300|8|onion:1
+grilled_onion|bbq_grill|68|190|60|23|butter:1 onion:2
+lemon_cake|cake_oven|68|896|150|107|cream:1 egg:2 lemon_curd:2 wheat:3
+lemon_essential_oil|essential_oils_lab|68|288|10|34|lemon:3
+peanut_butter_milkshake|ice_cream_maker|68|619|100|86|peanuts:1 milk:1 cream:1 cacao:3
+tomato_sauce|sauce_maker|69|230|30|27|brown_sugar:1 lemon:1 tomato:2
+honey_toast|sandwich_bar|69|255|60|31|bread:1 egg:1 honey:1 milk:1
+fried_rice|wok_kitchen|69|205|60|24|rice:5 egg:5
+lamb_stir_fry|wok_kitchen|69|270|120|32|rice:3 grilled_lamb_skewer:1 chili_pepper:2 sesame:1
+yogurt_smoothie|smoothie_mixer|70|349|60|42|cherry:1 cream:1 raspberry:2 white_sugar:1
+cloche_hat|hat_maker|70|468|120|56|strawberry:2 wool:6
+cucumber|field|70|14|35|3|cucumber:1
+cucumber_smoothie|smoothie_mixer|70|266|40|32|cucumber:3 honey:1 pineapple:3
+blueberry_chutney|jam_maker|70|579|240|69|brown_sugar:1 lemon:1 onion:1 blueberries:3
+orange|orange_tree|71|97|1860|19|-
+flower_shawl|loom|71|295|90|35|wool:2 sunflower:3 blackberry:1
+orange_juice|juice_press|71|234|120|28|orange:2
+peanut_butter_and_jelly_sandwich|sandwich_bar|71|601|25|80|bread:2 raspberry_jam:1 peanuts:1
+onion_soup|soup_kitchen|72|327|150|39|bread:2 cheese:1 onion:3
+lemon_candle|candle_maker|72|457|135|55|beeswax:1 lemon:2
+top_hat|hat_maker|72|619|210|74|cotton_fabric:3 duck_feather:1 refined_coal:1
+gnocchi|pasta_kitchen|72|475|80|57|potato:4 tomato:3 wheat:2 butter:2
+beetroot|field|72|14|40|3|beetroot:1
+winter_veggies|bbq_grill|72|198|25|24|beetroot:2 carrot:3 potato:2 pumpkin:2
+rice_noodles|pasta_maker|73|100|20|12|rice:5
+noodle_soup|soup_kitchen|73|432|120|52|carrot:2 chili_pepper:1 egg:2 rice_noodles:3
+gracious_bouquet|flower_shop|73|500|40|60|cotton_fabric:1 lily:5 gold_ore:1 diamond:1
+bell_pepper|field|74|36|270|7|bell_pepper:1
+marmalade|jam_maker|74|457|510|54|orange:3
+sun_hat|hat_maker|74|558|150|66|duck_feather:2 indigo:1 raspberry:1 wool:3
+veggie_lasagna|pasta_kitchen|74|532|100|63|tomato_sauce:1 fresh_pasta:3 carrot:1 cheese:1
+veggie_platter|salad_bar|74|266|120|32|bell_pepper:2 carrot:2 tomato:2 cream:1
+chamomile_essential_oil|essential_oils_lab|74|72|10|8|chamomile:5
+hot_dog|hot_dog_stand|75|370|30|44|bacon:2 bread:1 tomato_sauce:1
+coleslaw|salad_bar|75|468|75|56|cabbage:3 carrot:2 mayonnaise:1
+cotton_candy|candy_machine|75|226|30|27|white_sugar:3 strawberry:1
+peach|peach_tree|76|100|1800|20|-
+peach_tart|pie_oven|76|435|150|52|cream:1 egg:2 peach:3 wheat:2
+tofu_dog|hot_dog_stand|76|367|45|44|lettuce:3 soybean:6 tomato:4
+big_sushi_roll|sushi_bar|76|648|90|77|lettuce:5 rice:20 fish_fillet:1 egg:3
+beetroot_salad|salad_bar|76|234|45|28|beetroot:3 goat_cheese:1
+plain_donut|donut_maker|76|129|15|15|milk:1 white_sugar:1 egg:1 wheat:3
+salsa|sauce_maker|77|252|20|30|chili_pepper:2 onion:2 tomato:2
+spicy_bean_taco|taco_kitchen|77|453|120|54|taco:1 black_bean:2
+taco|taco_kitchen|77|396|45|47|corn_bread:1 bacon:1 salsa:1
+colourful_omelet|omelet_station|77|136|60|16|egg:2 carrot:2 bell_pepper:1 cabbage:1
+spring_omelet|omelet_station|77|230|40|27|egg:2 asparagus:2 butter:1
+summer_rolls|salad_bar|78|316|60|38|rice_noodles:2 carrot:2 lettuce:1 chili_pepper:1
+orange_sorbet|ice_cream_maker|78|399|210|48|honey:1 orange:2
+corn_dog|hot_dog_stand|78|529|60|63|bacon:4 corn:4 olive_oil:1
+potato_soup|soup_kitchen|78|255|150|31|milk:1 onion:2 potato:3
+ginger|field|78|28|150|6|ginger:1
+sesame_brittle|candy_machine|78|270|60|32|sesame:3 ginger:1 honey:1
+affogato|ice_cream_maker|78|435|20|56|vanilla_ice_cream:1 espresso:1
+fish_taco|taco_kitchen|79|392|90|47|chili_pepper:2 corn_bread:2 fish_fillet:1 lemon:1
+peach_jam|jam_maker|79|464|480|55|peach:3
+lobster_pasta|pasta_kitchen|79|637|120|76|lobster_tail:1 cream:2 fresh_pasta:3 tomato:4
+cucumber_sandwich|sandwich_bar|79|464|35|55|cucumber:2 mayonnaise:1 bread:2
+spicy_fish|wok_kitchen|79|543|90|65|fish_fillet:1 chili_pepper:3 garlic:5 olive_oil:1
+sprinkled_donut|donut_maker|79|313|20|37|plain_donut:1 cacao:2
+cheese_omelet|omelet_station|79|464|90|55|egg:3 cheese:2 tomato:2 onion:1
+tea_leaf|field|80|43|390|9|tea_leaf:1
+green_tea|tea_stand|80|241|30|29|tea_leaf:5
+onion_dog|hot_dog_stand|80|306|75|36|bacon:2 bread:1 chili_pepper:1 onion:3
+stuffed_peppers|bbq_grill|80|352|20|42|bell_pepper:3 bacon:1 rice:3 cheese:1
+ginger_essential_oil|essential_oils_lab|80|162|20|19|ginger:5
+milk_tea|tea_stand|81|190|45|23|milk:1 tea_leaf:3
+bell_pepper_soup|soup_kitchen|81|439|60|52|bread:1 olive_oil:1 chili_pepper:1 bell_pepper:2
+chocolate_fondue|fondue_pot|81|626|25|74|chocolate:1 strawberry:3
+peony|field|82|36|240|7|peony:1
+quesadilla|taco_kitchen|82|241|60|29|cheese:1 chili_pepper:2 wheat:4
+fruit_salad|salad_bar|82|597|120|71|blackberry:2 honey:1 orange:1 strawberry:3
+crunchy_donut|donut_maker|82|594|30|71|plain_donut:1 cacao:1 peanuts:1
+pasta_carbonara|pasta_kitchen|83|410|150|49|fresh_pasta:3 bacon:2 egg:1 cheese:1
+peach_ice_cream|ice_cream_maker|83|450|180|54|cream:1 honey:1 peach:2
+honey_tea|tea_stand|83|313|40|37|honey:1 tea_leaf:3
+broccoli|field|83|21|90|4|broccoli:1
+broccoli_pasta|pasta_kitchen|83|345|60|41|broccoli:3 cheese:1 fresh_pasta:3
+rice_omelet|omelet_station|83|572|120|68|egg:3 tomato_sauce:2 rice:1
+summer_salad|salad_bar|84|554|180|66|goat_cheese:1 onion:3 peach:1 tomato:3
+grapes|field|84|32|180|6|grapes:1
+grape_juice|juice_press|84|104|150|13|grapes:2
+onion_melt|sandwich_bar|84|417|90|50|corn_bread:2 onion:3 cheese:1
+honey_soap|bath_kiosk|84|327|60|39|goat_milk:1 cacao:2 honeycomb:1
+lemon_lotion|bath_kiosk|84|403|75|48|olive_oil:1 lemon:1
+colorful_candles|candle_maker|84|324|110|39|beeswax:1 raspberry:1 carrot:1
+mint|field|85|32|180|6|mint:1
+mint_essential_oil|essential_oils_lab|85|172|15|20|mint:3
+grape_jam|jam_maker|85|162|390|19|grapes:3
+mint_ice_cream|ice_cream_maker|85|288|135|34|cream:1 white_sugar:1 mint:2 cacao:1
+flower_crown|hat_maker|86|331|120|40|peony:5 cotton:4
+lemon_tea|tea_stand|86|241|20|29|lemon:1 tea_leaf:3
+bacon_fondue|fondue_pot|86|507|30|60|bacon:3 broccoli:1 bell_pepper:1 olive_oil:1
+peanut_noodles|wok_kitchen|86|597|45|80|ginger:1 rice_noodles:1 soy_sauce:1 peanuts:1
+gingerbread_cookie|bakery|86|273|30|33|wheat:5 butter:1 syrup:1 ginger:2
+cream_donut|donut_maker|86|230|25|27|plain_donut:1 cream:1 brown_sugar:1
+nachos|taco_kitchen|87|432|75|52|cheese:1 corn:4 salsa:1
+spicy_pasta|pasta_kitchen|87|576|90|69|fresh_pasta:3 tomato_sauce:1 chili_pepper:3 onion:2
+broccoli_soup|soup_kitchen|87|237|75|28|broccoli:3 onion:1 potato:3
+bacon_fries|deep_fryer|87|302|25|36|chili_pepper:1 bacon:2 potato:4 garlic:1
+potato_omelet|omelet_station|87|270|75|32|egg:3 bacon:3 potato:1
+mixed_smoothie|smoothie_mixer|88|504|30|60|lemon:1 orange:2 peach:2
+banana|banana_tree|88|104|1620|20|-
+iced_banana_latte|coffee_kiosk|88|277|20|33|banana:1 coffee_bean:2 milk:1
+apple_ginger_tea|tea_stand|88|169|30|20|ginger:1 apple:2 tea_leaf:1
+bacon_donut|donut_maker|88|388|30|46|plain_donut:1 bacon:3 syrup:1
+passion_fruit|field|88|18|60|4|passion_fruit:1
+passion_fruit_juice|juice_press|88|64|45|8|passion_fruit:2
+orange_tea|tea_stand|89|255|40|30|orange:1 tea_leaf:3
+fruit_cake|cake_oven|89|450|180|54|cherry:2 grapes:2 orange:2 wheat:3
+mushroom|field|89|10|20|2|mushroom:1
+mushroom_salad|salad_bar|89|216|60|26|mushroom:3 lettuce:1 potato:2 bacon:1
+tofu_stir_fry|wok_kitchen|89|306|75|37|soybean:3 onion:3 broccoli:3 sesame:3
+candy_bouquet|flower_shop|90|554|20|66|peony:3 toffee:1 caramel_apple:1
+eggplant|field|90|14|40|3|eggplant:1
+grilled_eggplant|bbq_grill|90|324|40|39|eggplant:3 salsa:1
+banana_bread|bakery|91|424|30|50|banana:3 egg:1 grapes:2 wheat:3
+cheese_fondue|fondue_pot|91|493|20|59|potato_bread:1 cheese:1 mushroom:2 tomato:1
+hand_pies|deep_fryer|91|295|20|35|apple_jam:1 egg:2 wheat:5
+pickles|preservation_station|91|270|240|32|cucumber:3 onion:2 lemon:1
+watermelon|field|92|39|300|8|watermelon:1
+iced_tea|tea_stand|92|252|30|30|peach:1 tea_leaf:3
+goat_cheese_toast|sandwich_bar|92|302|50|36|bread:1 goat_cheese:1 grapes:3
+watermelon_juice|juice_press|92|108|60|13|watermelon:2
+birthday_bouquet|flower_shop|92|349|20|42|cherry_juice:1 peony:3 lily:1 indigo:1
+passion_fruit_pie|pie_oven|92|111|50|13|passion_fruit:3 wheat:2 egg:1
+soft_bouquet|flower_shop|93|298|30|36|peony:4 cotton:1 cotton_fabric:1
+black_sesame_smoothie|smoothie_mixer|93|313|45|37|sesame:3 banana:1 goat_milk:2
+exfoliating_soap|bath_kiosk|93|363|60|43|cacao:2 coffee_bean:2 raspberry:1
+filled_donut|donut_maker|93|403|35|48|plain_donut:1 raspberry_jam:1
+plum|plum_tree|94|82|1440|16|-
+banana_pancakes|bbq_grill|94|352|60|42|banana:1 blackberry:2 cream:1 wheat:3
+plum_jam|jam_maker|94|385|300|46|plum:3
+clay|field|94|18|110|5|clay:1
+tea_pot|pottery_studio|94|219|220|26|clay:3 coffee_bean:1 gold_ore:1
+floral_candle|candle_maker|95|442|120|53|beeswax:1 peony:2 sunflower:2 indigo:3
+chocolate_roll|cake_oven|95|604|90|72|cacao:5 cream:1 wheat:3 mint:3
+canned_fish|preservation_station|95|471|220|56|fish_fillet:2 chili_pepper:1 olive_oil:1
+chickpea|field|95|18|60|4|chickpea:1
+hummus|sauce_maker|95|277|30|33|chickpea:3 lemon:2 garlic:1
+banana_split|ice_cream_maker|96|403|210|48|banana:1 cherry:3 cream:1
+fish_skewer|bbq_grill|96|176|30|21|fish_fillet:1 mushroom:3 ginger:1 sesame:2
+passion_fruit_jam|jam_maker|96|118|320|14|passion_fruit:3
+potted_plant|pottery_studio|96|151|220|26|clay:3 sunflower:1
+mint_tea|tea_stand|97|255|35|31|tea_leaf:3 mint:1 watermelon:1
+mushroom_pot_pie|pie_oven|97|162|60|19|mushroom:3 cabbage:3 wheat:3 egg:2
+mango|mango_tree|97|100|1920|20|-
+mango_juice|juice_press|97|230|50|27|mango:2
+flower_pendant|jeweler|98|698|60|83|peony:3 platinum_bar:1 gold_bar:2
+chili_poppers|deep_fryer|98|406|40|48|chili_pepper:3 wheat:1 bacon:3 cheese:1
+falafel|deep_fryer|98|226|55|27|chili_pepper:1 chickpea:3 onion:2 garlic:2
+kimchi|preservation_station|98|219|300|26|cabbage:5 ginger:1 chili_pepper:1 garlic:1
+eggplant_parmesan|pie_oven|99|442|45|53|eggplant:3 cheese:1 tomato_sauce:1
+honey_face_mask|bath_kiosk|99|320|90|38|egg:2 honey:1 lemon:1
+clay_mug|pottery_studio|99|212|200|25|clay:3 indigo:2 peony:1
+rich_fudge|fudge_shop|99|644|120|77|cacao:3 butter:3 white_sugar:2
+cocoa_smoothie|smoothie_mixer|100|511|40|61|banana:2 cacao:3 milk:1
+fried_candy_bar|deep_fryer|100|658|15|87|cacao:3 cookie:1 peanuts:1
+tart_dressing|sauce_maker|100|288|30|34|passion_fruit:2 chili_pepper:2 honey:1
+tropical_fondue|fondue_pot|100|417|35|50|white_sugar:1 cream:2 pineapple:3 mango:2
+chamomile_tea|tea_stand|100|144|20|17|chamomile:5 honeycomb:1
+mushroom_pasta|pasta_kitchen|101|280|75|33|mushroom:5 fresh_pasta:3 goat_milk:1
+coconut|coconut_tree|101|108|2160|21|-
+macaroon|bakery|101|421|30|50|cacao:1 coconut:2 white_sugar:2
+plum_smoothie|smoothie_mixer|102|522|35|62|plum:3 grapes:1 mint:1 honey:1
+dried_fruit|preservation_station|102|266|180|32|grapes:1 raspberry:1 strawberry:1 orange:1
+mint_fudge|fudge_shop|102|522|150|62|butter:2 cacao:2 white_sugar:1 mint:3
+coconut_ice_cream|ice_cream_maker|102|320|15|38|coconut:2 syrup:1
+samosa|deep_fryer|103|223|75|27|chickpea:2 wheat:4 chili_pepper:1 potato:3
+plain_yogurt|yogurt_maker|103|234|120|28|milk:3 cream:2
+mushroom_soup|soup_kitchen|104|176|80|21|mushroom:3 milk:1 onion:2
+chili_fudge|fudge_shop|104|540|170|64|butter:2 cacao:2 white_sugar:1 chili_pepper:3
+tropical_smoothie|smoothie_mixer|104|475|40|57|coconut:1 banana:1 passion_fruit:2 mango:2
+guava|guava_tree|104|111|2040|22|-
+guava_juice|juice_press|104|252|55|30|guava:2
+guava_compote|preservation_station|104|421|260|50|guava:2 lemon:1 white_sugar:1
+strawberry_yogurt|yogurt_maker|105|529|40|63|plain_yogurt:1 strawberry_jam:1
+veggie_bouquet|flower_shop|106|352|15|42|broccoli:3 tomato:3 mushroom:3 cotton_fabric:1
+chickpea_stew|stew_pot|106|284|90|34|coconut:1 tomato:2 chickpea:3
+fruit_sorbet|ice_cream_maker|106|518|60|62|guava:1 passion_fruit:1 mango:2 white_sugar:3
+pomegranate|pomegranate_tree|107|111|1620|22|-
+pomegranate_tea|tea_stand|107|313|34|37|pomegranate:1 tea_leaf:4
+lemon_fudge|fudge_shop|108|590|110|70|butter:2 lemon:2 white_sugar:2 milk:3
+pomegranate_cake|cake_oven|108|316|160|38|pomegranate:1 egg:2 cream:2 wheat:6
+hummus_wrap|sandwich_bar|109|374|30|45|bread:2 lettuce:1 hummus:1
+tropical_yogurt|yogurt_maker|109|457|60|54|plain_yogurt:1 raspberry:4 passion_fruit:1 mango:2
+chili_stew|stew_pot|109|370|120|44|chili_pepper:3 bacon:2 onion:2 cream:1
+plain_cupcake|cupcake_maker|109|280|40|34|milk:2 white_sugar:3 egg:1 wheat:5
+guava_cupcake|cupcake_maker|109|583|70|70|plain_cupcake:1 guava:2 cream:1
+rice_ball|sushi_bar|110|464|45|55|rice:20 sesame:1 plum:1
+fresh_diffuser|perfumerie|110|349|20|42|ginger_essential_oil:1 mint_essential_oil:1
+peanut_fudge|fudge_shop|111|1141|90|136|butter:2 cacao:2 white_sugar:1 peanuts:2
+tropical_cupcake|cupcake_maker|112|572|90|68|plain_cupcake:1 pineapple:3 coconut:2
+winter_stew|stew_pot|112|295|140|7|bacon:1 potato:3 onion:2 mushroom:2
+zesty_perfume|perfumerie|113|388|15|46|lemon_essential_oil:1 ginger:3
+cookie_cupcake|cupcake_maker|114|712|120|85|plain_cupcake:1 cream:2 cookie:2 cacao:1
+plain_waffles|waffle_maker|114|198|25|24|white_sugar:2 egg:3 wheat:5
+berry_waffles|waffle_maker|114|604|35|72|plain_waffles:1 syrup:1 raspberry:3 blackberry:2
+calming_diffuser|perfumerie|116|169|25|20|chamomile_essential_oil:1 indigo:3
+orange_salad|salad_bar|117|558|45|66|cheese:1 lettuce:3 pomegranate:1 orange:2
+chocolate_waffles|waffle_maker|117|637|40|76|plain_waffles:1 cacao:2 strawberry:3 banana:1
+blueberry_waffles|waffle_maker|118|669|42|80|plain_waffles:1 milk:1 cacao:2 blueberries:3
+breakfast_waffles|waffle_maker|119|424|45|51|plain_waffles:1 bacon:2 egg:1 asparagus:2
+oats|field|119|7|7|1|oats:1
+breakfast_bowl|yogurt_maker|119|604|50|54|plain_yogurt:1 oats:4 honey:1 blackberry:2
+apple_porridge|porridge_bar|119|522|20|62|apple:1 apple_jam:2 oats:4
+pineapple_coconut_bars|bakery|120|284|40|34|coconut:1 white_sugar:2 oats:3 pineapple:2
+sweet_porridge|porridge_bar|120|466|45|55|peach:1 honey:2 oats:3
+rich_soap|bath_kiosk|121|266|70|32|oats:2 pomegranate:1 coconut:1
+fresh_porridge|porridge_bar|122|435|35|52|pomegranate:1 mint:2 coconut:2 oats:3
+vanilla_milkshake|milkshake_bar|124|673|45|80|vanilla_ice_cream:1 cookie:2 toffee:1 syrup:1
+mocha_milkshake|milkshake_bar|125|856|30|125|chocolate_ice_cream:1 espresso:2
+fruity_milkshake|milkshake_bar|126|759|35|90|peach_ice_cream:1 orange:2 lemon:1
+steamed_mussels|bbq_grill|27|284|15|34|mussel_meat:4 butter:2
+grilled_mussels|bbq_grill|32|370|80|44|mussel_meat:3 butter:1 chili_pepper:3 corn_bread:1
+mussel_chowder|soup_kitchen|47|626|180|75|mussel_meat:4 bacon:3 milk:1 baked_potato:1
+mussel_nigiri|sushi_bar|56|543|90|65|mussel_meat:4 rice:15 soy_sauce:1
+mussel_linguine|pasta_kitchen|73|583|90|69|mussel_meat:4 fresh_pasta:3 garlic:3 olive_oil:1
+mussel_meat|angus|27|28|360|8|-
