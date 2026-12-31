@@ -26,6 +26,10 @@ import android.view.WindowManager
 import com.bulut.cloudbot.access.CloudAccessService
 import com.bulut.cloudbot.capture.CaptureFailure
 import com.bulut.cloudbot.vision.VisionFailure
+import com.bulut.cloudbot.vision.RecognitionStatus
+import com.bulut.cloudbot.vision.observe
+import android.os.Handler
+import android.os.Looper
 import com.bulut.cloudbot.CloudBotApplication
 import com.bulut.cloudbot.MainActivity
 import com.bulut.cloudbot.R
@@ -59,6 +63,8 @@ class OverlayService : Service() {
         controlError = false
         captureStatus = null
         visionStatus = null
+        recognitionStatus = null
+        recognitionGeneration++
         if (attached != null && expanded && !closing) safelyShow(true)
     }
     override fun onCreate() {
@@ -79,6 +85,9 @@ class OverlayService : Service() {
     private var testingCapture = false
     private var testingVision = false
     private var visionStatus: String? = null
+    private var recognitionStatus: String? = null
+    private var recognitionGeneration = 0L
+    private val main = Handler(Looper.getMainLooper())
 
     @Suppress("DEPRECATION")
     private val windowType: Int
@@ -182,7 +191,7 @@ class OverlayService : Service() {
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
             captureStatus, { testCapture() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            visionStatus, { testVision() })
+            visionStatus, { testVision() }, recognitionStatus, { testReference() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         windowManager.addView(view,lp)
@@ -291,7 +300,60 @@ class OverlayService : Service() {
         }
     }
 
+    private fun testReference() {
+        val pkg = CloudAccessService.targetPackage ?: return
+        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
+        val app = application as CloudBotApplication
+        val ref = app.selectedVisualReference()
+        if (ref == null) {
+            recognitionStatus = "Ayarlardan bir görsel referans seç."
+            safelyShow(true)
+            return
+        }
+        testingVision = true
+        val token = ++recognitionGeneration
+        recognitionStatus = "Görsel karşılaştırılıyor…"
+        safelyShow(true)
+        if (closing) { testingVision = false; return }
+        app.visualReferences.worker.execute {
+            val bitmap = try { app.visualReferences.load(ref) }
+            catch (e: Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
+            catch (e: OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
+            main.post {
+                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.RUNNING ||
+                    CloudAccessService.targetPackage != pkg || app.visualReferences.selectedId() != ref.id) {
+                    bitmap?.recycle()
+                    testingVision = false
+                    if (!closing && expanded && attached != null) safelyShow(true)
+                } else if (bitmap == null) {
+                    testingVision = false
+                    recognitionStatus = "Referans okunamadı • Hata günlüğüne bak."
+                    if (expanded && attached != null) safelyShow(true)
+                } else {
+                    CloudAccessService.analyzeReference(pkg,bitmap) { result ->
+                        bitmap.recycle()
+                        testingVision = false
+                        if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
+                            val observation = observe(ref,result)
+                            val match = observation.match
+                            recognitionStatus = when (observation.status) {
+                                RecognitionStatus.MATCHED -> ref.topic + " • Eşleşme adayı • " +
+                                    ((match?.shapeScore ?: 0.0)*100).roundToInt() + "% şekil / " +
+                                    ((match?.hsvScore ?: 0.0)*100).roundToInt() + "% renk"
+                                RecognitionStatus.UNKNOWN -> ref.topic + " • Bilinmiyor / eşleşme yok"
+                                RecognitionStatus.UNAVAILABLE -> "Karşılaştırma yapılamadı: " + result.failure?.name
+                            }
+                        }
+                        if (!closing && expanded && attached != null) safelyShow(true)
+                    }
+                }
+            }
+        }
+    }
+
     private fun performControl(action: () -> Boolean) {
+        recognitionGeneration++
+        recognitionStatus = null
         visionStatus = null
         captureStatus = null
         try {

@@ -7,6 +7,8 @@ import com.bulut.cloudbot.diagnostics.ErrorJournal
 import kotlin.system.exitProcess
 import com.bulut.cloudbot.knowledge.FarmKnowledge
 import com.bulut.cloudbot.knowledge.FarmKnowledgeLoader
+import com.bulut.cloudbot.vision.VisualReference
+import com.bulut.cloudbot.vision.VisualReferenceStore
 
 class CloudBotApplication : Application() {
     lateinit var errors: ErrorJournal
@@ -19,6 +21,16 @@ class CloudBotApplication : Application() {
             errors.record(ErrorCode.KNOWLEDGE_FAILED, e)
             null
         }
+    }
+
+    val visualReferences by lazy { VisualReferenceStore(this) }
+
+    fun selectedVisualReference(): VisualReference? {
+        val id = visualReferences.selectedId() ?: return null
+        val catalog = farmKnowledge ?: return null
+        return catalog.modules.asSequence().flatMap { module ->
+            module.mechanics.asSequence().map { VisualReference(module.id,it) }
+        }.firstOrNull { it.id == id && visualReferences.has(it) }
     }
 
     override fun onCreate() {

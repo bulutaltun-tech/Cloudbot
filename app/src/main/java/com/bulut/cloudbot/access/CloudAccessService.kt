@@ -17,6 +17,7 @@ import com.bulut.cloudbot.capture.CaptureFrame
 import com.bulut.cloudbot.capture.CaptureGeometry
 import com.bulut.cloudbot.capture.CaptureMode
 import com.bulut.cloudbot.vision.MatchOptions
+import com.bulut.cloudbot.vision.Region
 import com.bulut.cloudbot.vision.VisionEngine
 import com.bulut.cloudbot.vision.VisionFailure
 import com.bulut.cloudbot.vision.VisionResult
@@ -47,6 +48,13 @@ class CloudAccessService : AccessibilityService() {
             val instance = service
             if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
             else instance.analyzeFrame(expectedPackage,template,options,result)
+        }
+        /** User-requested comparison against one local reference, without actions. */
+        fun analyzeReference(expectedPackage: String, template: Bitmap, result: (VisionResult) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
+            else instance.analyzeFrame(expectedPackage,template,null,result)
         }
         fun probeVision(expectedPackage: String,result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -287,8 +295,12 @@ class CloudAccessService : AccessibilityService() {
                         callback(if (token == epoch && service === this && !paused && target == pkg && current == initial)
                             result else VisionResult(null,result.elapsedMs,VisionFailure.STALE))
                     }
-                    if (template != null && options != null) vision.value.submit(frame,template,options,deliverResult)
-                    else vision.value.probe(frame,deliverResult)
+                    if (template != null) {
+                        val selectedOptions = options ?: MatchOptions(
+                            Region(0,0,frame.bitmap.width,frame.bitmap.height),
+                            shapeThreshold = .90,colorThreshold = .92)
+                        vision.value.submit(frame,template,selectedOptions,deliverResult)
+                    } else vision.value.probe(frame,deliverResult)
                 }
             }
         }

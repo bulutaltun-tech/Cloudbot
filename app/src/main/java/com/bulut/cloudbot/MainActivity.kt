@@ -21,9 +21,10 @@ import com.bulut.cloudbot.ui.CloudTokens
 import com.bulut.cloudbot.ui.CloudUi
 import com.bulut.cloudbot.ui.CloudTextStyle
 import com.bulut.cloudbot.ui.ThemeMode
+import com.bulut.cloudbot.vision.VisualReference
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var awaitingOverlay = false
@@ -32,6 +33,9 @@ class MainActivity : Activity() {
     private var notificationPending = false
     private var mode = ThemeMode.SYSTEM
     private lateinit var ui: CloudUi
+    private var pendingReference: VisualReference? = null
+    private var referenceBusy = false
+    private val cloudApp get() = application as CloudBotApplication
     private val errors get() = (application as CloudBotApplication).errors
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,11 +53,20 @@ class MainActivity : Activity() {
         awaitingOverlay = savedInstanceState?.getBoolean("awaitingOverlay") ?: false
         attemptedLaunch = savedInstanceState?.getBoolean("attemptedLaunch") ?: false
         notificationPending = savedInstanceState?.getBoolean("notificationPending") ?: false
+        val pendingModule = savedInstanceState?.getString("reference_module")
+        val pendingTopic = savedInstanceState?.getString("reference_topic")
+        if (pendingModule != null && pendingTopic != null) {
+            pendingReference = validReference(pendingModule,pendingTopic)
+        }
         ui = CloudUi(this,dark)
         render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("page",page.name)
+        pendingReference?.let {
+            outState.putString("reference_module",it.moduleId)
+            outState.putString("reference_topic",it.topic)
+        }
         outState.putBoolean("awaitingOverlay",awaitingOverlay)
         outState.putBoolean("attemptedLaunch",attemptedLaunch)
         outState.putBoolean("notificationPending",notificationPending)
@@ -136,6 +149,8 @@ class MainActivity : Activity() {
             renderErrors(shell)
         } else if (page == Page.KNOWLEDGE) {
             renderKnowledge(shell)
+        } else if (page == Page.VISUAL) {
+            renderVisualLibrary(shell)
         } else if (page == Page.SETTINGS) {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
             val overlay = ui.card()
@@ -162,6 +177,11 @@ class MainActivity : Activity() {
                 navigate(Page.KNOWLEDGE)
             })
             ui.add(shell.body,knowledge)
+            val visuals = ui.card()
+            ui.add(visuals,ui.setting("Görsel kütüphane","Referanslar",R.drawable.ic_info) {
+                navigate(Page.VISUAL)
+            })
+            ui.add(shell.body,visuals)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {
@@ -178,7 +198,7 @@ class MainActivity : Activity() {
             ui.add(shell.body,diagnostics)
             val about=ui.card()
             ui.add(about,ui.setting("Uygulama bilgisi","0.1.0",R.drawable.ic_info) {
-                ui.dialog("CloudBot 0.1.0","Arayüz ve hata günlüğü altyapısı. Ekran yakalama ve dokunma motorları henüz eklenmedi.",emptyList())
+                ui.dialog("CloudBot 0.1.0","Ekran yakalama, görsel analiz ve yerel referans kütüphanesi altyapısı. Cihaz testi gereklidir.",emptyList())
             })
             ui.add(shell.body,about)
         } else {
@@ -220,6 +240,117 @@ class MainActivity : Activity() {
                 })
             }
             ui.add(shell.body,card)
+        }
+    }
+
+    private fun validReference(moduleId: String,topic: String): VisualReference? {
+        val module = cloudApp.farmKnowledge?.module(moduleId) ?: return null
+        return if (topic in module.mechanics) VisualReference(moduleId,topic) else null
+    }
+
+    private fun renderVisualLibrary(shell: CloudUi.Shell) {
+        ui.add(shell.body,ui.text("Görsel kütüphane",CloudTextStyle.TITLE))
+        ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+        val catalog = cloudApp.farmKnowledge
+        if (catalog == null) {
+            ui.add(shell.body,ui.text("Bilgi kataloğu okunamadı.",CloudTextStyle.CAPTION))
+            return
+        }
+        val selected = cloudApp.selectedVisualReference()
+        ui.add(shell.body,ui.text("Seçili görsel: " + (selected?.topic ?: "Yok"),CloudTextStyle.SUBTITLE))
+        ui.add(shell.body,ui.text("Kendin seçtiğin kırpılmış görseli ilgili konuya ekle. En az 16 × 16; en fazla 1024 piksel kenar ve 256.000 piksel toplam alan. Görseller cihazda kalır.",CloudTextStyle.CAPTION))
+        if (referenceBusy) {
+            ui.add(shell.body,ui.text("Görsel işleniyor…",CloudTextStyle.CAPTION))
+            return
+        }
+        catalog.modules.groupBy { it.area }.forEach { (area,modules) ->
+            val card = ui.card()
+            ui.add(card,ui.text(area,CloudTextStyle.SUBTITLE))
+            modules.forEach { module ->
+                ui.add(card,ui.setting(module.title,module.mechanics.size.toString() + " konu",R.drawable.ic_info) {
+                    ui.dialog(module.title,"Görsel eklemek, seçmek veya silmek için konuyu seç.",module.mechanics.map { topic ->
+                        val ref = VisualReference(module.id,topic)
+                        val label = topic + if (cloudApp.visualReferences.has(ref)) " • Görsel var" else ""
+                        label to { showReference(ref) }
+                    })
+                })
+            }
+            ui.add(shell.body,card)
+        }
+    }
+
+    private fun showReference(ref: VisualReference) {
+        if (referenceBusy) return
+        val store = cloudApp.visualReferences
+        val exists = store.has(ref)
+        val options = mutableListOf<Pair<String,() -> Unit>>()
+        if (exists) {
+            options.add("Test için seç" to {
+                try { store.select(ref); render() }
+                catch (e: Exception) { reportActionFailure(ErrorCode.REFERENCE_FAILED,e) }
+            })
+            options.add("Görseli değiştir" to { pickReference(ref) })
+            options.add("Görseli sil" to {
+                ui.dialog("Görseli sil","Yerel referans silinecek.",listOf("Sil" to {
+                    referenceWork { store.delete(ref) }
+                }))
+            })
+        } else options.add("Görsel ekle" to { pickReference(ref) })
+        ui.dialog(ref.topic,if (exists) "Yerel referans mevcut." else "Henüz referans yok.",options)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickReference(ref: VisualReference) {
+        if (referenceBusy || pendingReference != null) return
+        pendingReference = ref
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }, 72)
+        } catch (e: Exception) {
+            pendingReference = null
+            reportActionFailure(ErrorCode.REFERENCE_FAILED,e)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode != 72) return
+        val ref = pendingReference
+        pendingReference = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || ref == null || uri == null) return
+        val store = cloudApp.visualReferences
+        referenceWork {
+            store.importImage(ref,uri)
+            store.select(ref)
+        }
+    }
+
+    private fun referenceWork(operation: () -> Unit) {
+        if (referenceBusy) return
+        referenceBusy = true
+        render()
+        cloudApp.visualReferences.worker.execute {
+            val success = try {
+                operation()
+                true
+            } catch (e: Exception) {
+                errors.record(ErrorCode.REFERENCE_FAILED,e)
+                false
+            } catch (e: OutOfMemoryError) {
+                errors.record(ErrorCode.REFERENCE_FAILED,e)
+                false
+            }
+            runOnUiThread {
+                referenceBusy = false
+                if (!isFinishing && !isDestroyed && page == Page.VISUAL) {
+                    render()
+                    if (!success) ui.dialog("Görsel işlenemedi","Kırpılmış, geçerli ve uygun boyutlu bir görsel seç. Hata günlüğüne bak.",emptyList())
+                }
+            }
         }
     }
 
