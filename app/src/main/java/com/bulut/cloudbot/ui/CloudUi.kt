@@ -102,7 +102,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
     fun wheatPanel(status: String, startLabel: String, canStart: Boolean, canPause: Boolean,
                    canStop: Boolean, start: () -> Unit, pause: () -> Unit, stop: () -> Unit,
                    collapse: () -> Unit, settings: () -> Unit, errors: () -> Unit,
-                   close: () -> Unit, captureEnabled: Boolean, captureStatus: String?, capture: () -> Unit): View {
+                   close: () -> Unit, captureEnabled: Boolean, captureStatus: String?, capture: () -> Unit,
+                   visionEnabled: Boolean, visionStatus: String?, vision: () -> Unit): View {
         val panel = card()
         val header = row()
         header.addView(icon(R.drawable.ic_wheat, palette.primary))
@@ -127,6 +128,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         add(panel,controls,CloudTokens.smallSpacing)
         add(panel,control("Ekranı test et",CloudKind.SECONDARY,captureEnabled,capture),CloudTokens.smallSpacing)
         if (captureStatus != null) add(panel,text(captureStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control("OpenCV testi",CloudKind.SECONDARY,visionEnabled,vision),CloudTokens.smallSpacing)
+        if (visionStatus != null) add(panel,text(visionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,divider(),CloudTokens.smallSpacing)
         add(panel,setting("Ayarlar","",R.drawable.ic_settings,settings),0)
         add(panel,setting("Hata günlüğü","",R.drawable.ic_info,errors),0)

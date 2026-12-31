@@ -16,6 +16,10 @@ import com.bulut.cloudbot.capture.CaptureFailure
 import com.bulut.cloudbot.capture.CaptureFrame
 import com.bulut.cloudbot.capture.CaptureGeometry
 import com.bulut.cloudbot.capture.CaptureMode
+import com.bulut.cloudbot.vision.MatchOptions
+import com.bulut.cloudbot.vision.VisionEngine
+import com.bulut.cloudbot.vision.VisionFailure
+import com.bulut.cloudbot.vision.VisionResult
 import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
@@ -36,11 +40,26 @@ class CloudAccessService : AccessibilityService() {
         private fun notifyListeners() { listeners.toList().forEach { it() } }
         fun activePackage(): String? = service?.foregroundPackage()
         val captureSupported get() = Build.VERSION.SDK_INT >= 30
+        /** The caller owns the reference bitmap until the asynchronous result is delivered. */
+        fun analyze(expectedPackage: String, template: Bitmap, options: MatchOptions,
+                    result: (VisionResult) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
+            else instance.analyzeFrame(expectedPackage,template,options,result)
+        }
+        fun probeVision(expectedPackage: String,result: (VisionResult) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
+            else instance.analyzeFrame(expectedPackage,null,null,result)
+        }
         /** Main-thread-only. Each request yields one borrowed frame or a failure. */
         fun capture(expectedPackage: String, result: (CaptureFrame?, CaptureFailure?) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
             val instance = service
             if (instance == null) result(null,CaptureFailure.UNAVAILABLE)
+            else if (instance.analyzing) result(null,CaptureFailure.BUSY)
             else instance.requestCapture(expectedPackage,result)
         }
         fun startSession(): Boolean = service?.begin() == true
@@ -54,6 +73,8 @@ class CloudAccessService : AccessibilityService() {
 
     private val journal get() = (application as CloudBotApplication).errors
     private val main = Handler(Looper.getMainLooper())
+    private val vision = lazy { VisionEngine(journal) }
+    private var analyzing = false
     private var target: String? = null
     private var paused = false
     private var busy = false
@@ -95,6 +116,7 @@ class CloudAccessService : AccessibilityService() {
     }
     override fun onDestroy() {
         disconnect()
+        if (vision.isInitialized()) vision.value.close()
         super.onDestroy()
     }
     private fun disconnect() {
@@ -160,7 +182,7 @@ class CloudAccessService : AccessibilityService() {
     @Suppress("DEPRECATION")
     private fun send(spec: GestureSpec, expectedPackage: String, result: (Boolean) -> Unit): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper() || service !== this ||
-            paused || busy || pendingCapture != null || target != expectedPackage || !allowed(expectedPackage) ||
+            paused || busy || analyzing || pendingCapture != null || target != expectedPackage || !allowed(expectedPackage) ||
             foregroundPackage() != expectedPackage) return false
         return try {
             val size = Point()
@@ -233,6 +255,43 @@ class CloudAccessService : AccessibilityService() {
             }
             return WindowSnapshot(id,bounds,screen,display.rotation,mode)
         } finally { visible.forEach { it.recycle() } }
+    }
+
+    private fun analyzeFrame(pkg: String,template: Bitmap?,options: MatchOptions?,
+                             callback: (VisionResult) -> Unit) {
+        if (analyzing) { callback(VisionResult(null,0,VisionFailure.BUSY)); return }
+        val token = epoch
+        analyzing = true
+        requestCapture(pkg) { frame, reason ->
+            if (frame == null) {
+                analyzing = false
+                callback(VisionResult(null,0,when (reason) {
+                    CaptureFailure.BUSY, CaptureFailure.RATE_LIMIT -> VisionFailure.BUSY
+                    CaptureFailure.STALE, CaptureFailure.SESSION -> VisionFailure.STALE
+                    else -> VisionFailure.CAPTURE_FAILED
+                }))
+            } else {
+                val initial = try { snapshot(pkg) } catch (e: Exception) {
+                    journal.record(ErrorCode.VISION_FAILED,e); null
+                }
+                if (initial == null) {
+                    analyzing = false
+                    callback(VisionResult(null,0,VisionFailure.STALE))
+                } else {
+                    val deliverResult: (VisionResult) -> Unit = { result ->
+                        analyzing = false
+                        val current = if (token != epoch || service !== this || paused || target != pkg) null
+                        else try { snapshot(pkg) } catch (e: Exception) {
+                            journal.record(ErrorCode.VISION_FAILED,e); null
+                        }
+                        callback(if (token == epoch && service === this && !paused && target == pkg && current == initial)
+                            result else VisionResult(null,result.elapsedMs,VisionFailure.STALE))
+                    }
+                    if (template != null && options != null) vision.value.submit(frame,template,options,deliverResult)
+                    else vision.value.probe(frame,deliverResult)
+                }
+            }
+        }
     }
 
     private fun requestCapture(pkg: String, callback: (CaptureFrame?, CaptureFailure?) -> Unit) {

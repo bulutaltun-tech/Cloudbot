@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import com.bulut.cloudbot.access.CloudAccessService
 import com.bulut.cloudbot.capture.CaptureFailure
+import com.bulut.cloudbot.vision.VisionFailure
 import com.bulut.cloudbot.CloudBotApplication
 import com.bulut.cloudbot.MainActivity
 import com.bulut.cloudbot.R
@@ -57,6 +58,7 @@ class OverlayService : Service() {
         if (!CloudAccessService.connected || CloudAccessService.targetPackage == null) controls.reset()
         controlError = false
         captureStatus = null
+        visionStatus = null
         if (attached != null && expanded && !closing) safelyShow(true)
     }
     override fun onCreate() {
@@ -75,6 +77,8 @@ class OverlayService : Service() {
     private var controlError = false
     private var captureStatus: String? = null
     private var testingCapture = false
+    private var testingVision = false
+    private var visionStatus: String? = null
 
     @Suppress("DEPRECATION")
     private val windowType: Int
@@ -175,8 +179,10 @@ class OverlayService : Service() {
             { performControl { controls.pause() } },
             { performControl { controls.stop() } },
             { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() },
-            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture,
-            captureStatus, { testCapture() })
+            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
+            captureStatus, { testCapture() },
+            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
+            visionStatus, { testVision() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         windowManager.addView(view,lp)
@@ -243,7 +249,7 @@ class OverlayService : Service() {
 
     private fun testCapture() {
         val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || controls.state != AutomationControls.State.RUNNING) return
+        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
         testingCapture = true
         captureStatus = "Ekran yakalanıyor…"
         safelyShow(true)
@@ -264,7 +270,29 @@ class OverlayService : Service() {
         }
     }
 
+    private fun testVision() {
+        val pkg = CloudAccessService.targetPackage ?: return
+        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
+        testingVision = true
+        visionStatus = "OpenCV örnek testi…"
+        safelyShow(true)
+        if (closing) { testingVision = false; return }
+        CloudAccessService.probeVision(pkg) { result ->
+            testingVision = false
+            val match = result.match
+            visionStatus = when {
+                result.failure == VisionFailure.STALE -> "Oturum değişti • Test iptal"
+                result.failure != null -> "OpenCV testi: " + result.failure.name
+                match == null -> "Örnek eşleşmedi • Dokulu alanda tekrar dene (" + result.elapsedMs + " ms)"
+                else -> "Örnek eşleşti • " + (match.shapeScore*100).roundToInt() + "% şekil / " +
+                    (match.hsvScore*100).roundToInt() + "% renk • " + result.elapsedMs + " ms"
+            }
+            if (!closing && expanded && attached != null) safelyShow(true)
+        }
+    }
+
     private fun performControl(action: () -> Boolean) {
+        visionStatus = null
         captureStatus = null
         try {
             controlError = !action()
