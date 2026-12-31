@@ -208,7 +208,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         })
         add(panel,button("İptal",CloudKind.SECONDARY) { field.text.clear(); d.dismiss() })
         d.setContentView(ScrollView(ctx).apply { addView(panel) })
-        d.window?.setBackgroundDrawableResource(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        d.window?.setBackgroundDrawableResource(android.R.color.transparent)
         d.show()
         d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
     }
