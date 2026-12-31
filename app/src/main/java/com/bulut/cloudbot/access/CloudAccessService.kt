@@ -204,11 +204,11 @@ class CloudAccessService : AccessibilityService() {
             val accepted = dispatchGesture(gesture,object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription) {
                     busy = false
-                    deliver(result,token == epoch && service === this)
+                    deliver(result,token == epoch && service === this@CloudAccessService)
                 }
                 override fun onCancelled(gestureDescription: GestureDescription) {
                     busy = false
-                    if (token == epoch && service === this)
+                    if (token == epoch && service === this@CloudAccessService)
                         journal.record(ErrorCode.GESTURE_FAILED,IllegalStateException("Gesture cancelled by Android"))
                     deliver(result,false)
                 }
@@ -352,7 +352,7 @@ class CloudAccessService : AccessibilityService() {
                 val buffer = screenshot.hardwareBuffer
                 try {
                     if (pendingCapture != serial) return
-                    if (token != epoch || service !== this) {
+                    if (token != epoch || service !== this@CloudAccessService) {
                         pendingCapture = null; cancelCapture = null; return
                     }
                     if (paused || target != pkg || snapshot(pkg) != before) {
@@ -386,7 +386,7 @@ class CloudAccessService : AccessibilityService() {
             }
             override fun onFailure(errorCode: Int) {
                 if (pendingCapture != serial) return
-                if (token != epoch || service !== this) {
+                if (token != epoch || service !== this@CloudAccessService) {
                     pendingCapture = null; cancelCapture = null; return
                 }
                 val reason = when (errorCode) {
