@@ -29,11 +29,8 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var startupRecovery = false
-    private var firstLaunchAfterBuildChange = false
-    private var startupBuild = 0L
     private var panelLaunchPending = false
     private var awaitingOverlay = false
-    private var attemptedLaunch = false
     private var resumed = false
     private var notificationPending = false
     private var mode = ThemeMode.SYSTEM
@@ -59,7 +56,6 @@ class MainActivity : Activity() {
                 else -> Page.HOME
             }
         awaitingOverlay = savedInstanceState?.getBoolean("awaitingOverlay") ?: false
-        attemptedLaunch = savedInstanceState?.getBoolean("attemptedLaunch") ?: false
         notificationPending = savedInstanceState?.getBoolean("notificationPending") ?: false
         val pendingModule = savedInstanceState?.getString("reference_module")
         val pendingTopic = savedInstanceState?.getString("reference_topic")
@@ -68,9 +64,6 @@ class MainActivity : Activity() {
         }
         ui = CloudUi(this,dark)
         cloudApp.updates.addListener(updateChanged)
-        startupBuild = runCatching { cloudApp.updates.currentBuild() }.getOrDefault(0L)
-        firstLaunchAfterBuildChange = startupBuild > 0 &&
-            startupBuild != preferences.getLong("last_opened_build",0L)
         val priorCrash = runCatching { errors.read().firstOrNull { it.code == ErrorCode.APP_CRASH } }.getOrNull()
         if (priorCrash != null && priorCrash.timeMillis > preferences.getLong("recovered_crash_at",0L)) {
             showStartupRecovery()
@@ -83,7 +76,6 @@ class MainActivity : Activity() {
             outState.putString("reference_topic",it.topic)
         }
         outState.putBoolean("awaitingOverlay",awaitingOverlay)
-        outState.putBoolean("attemptedLaunch",attemptedLaunch)
         outState.putBoolean("notificationPending",notificationPending)
         super.onSaveInstanceState(outState)
     }
@@ -91,33 +83,19 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         if (startupRecovery) return
-        if (notificationPending) {
-            notificationPending = false
-            window.decorView.post { if (resumed && !isFinishing && !isDestroyed) startPanelService() }
-            return
-        }
-        if (page != Page.HOME) {
-            render()
-            rememberSuccessfulStartup()
-            return
-        }
-        val returning = awaitingOverlay
+        // Opening or returning to the app must never start the overlay by itself.
+        // Only resume a panel request explicitly initiated before a permission screen.
+        val pendingNotification = notificationPending
+        notificationPending = false
+        val returningFromOverlayPermission = awaitingOverlay
         awaitingOverlay = false
-        val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
-            .getBoolean(OverlayService.FAILED, false)
-        if (Settings.canDrawOverlays(this) &&
-            (returning || (!firstLaunchAfterBuildChange && !attemptedLaunch && !failed))) {
-            attemptedLaunch = true
-            window.decorView.post { if (resumed && !isFinishing && !isDestroyed && page == Page.HOME) launchPanel() }
-        } else {
-            render()
-            rememberSuccessfulStartup()
-        }
-    }
-    private fun rememberSuccessfulStartup() {
-        if (!startupRecovery && firstLaunchAfterBuildChange && startupBuild > 0) {
-            // First launch of every installed version remains visible; explicit panel launch still works.
-            preferences.edit().putLong("last_opened_build",startupBuild).apply()
+        render()
+        if (pendingNotification || (returningFromOverlayPermission && Settings.canDrawOverlays(this))) {
+            window.decorView.post {
+                if (resumed && !isFinishing && !isDestroyed && !startupRecovery) {
+                    if (pendingNotification) startPanelService() else launchPanel()
+                }
+            }
         }
     }
     override fun onPause() {
@@ -130,14 +108,12 @@ class MainActivity : Activity() {
     }
     private fun navigate(destination: Page) {
         page = destination
-        if (destination == Page.HOME && Settings.canDrawOverlays(this)) launchPanel()
-        else render()
+        // Navigation changes the Activity's page only; panel launch is a separate action.
+        render()
     }
     private fun requestOverlay() {
-        if (Settings.canDrawOverlays(this)) { page = Page.HOME; launchPanel(); return }
+        if (Settings.canDrawOverlays(this)) { launchPanel(); return }
         try {
-            page = Page.HOME
-            attemptedLaunch = true
             awaitingOverlay = true
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         } catch (e: Exception) {
@@ -147,6 +123,7 @@ class MainActivity : Activity() {
     }
     private fun launchPanel() {
         if (!Settings.canDrawOverlays(this)) { render(); return }
+        if (OverlayService.panelReady || panelLaunchPending || startupRecovery) { render(); return }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !preferences.getBoolean("notificationRequested",false)) {
@@ -170,6 +147,7 @@ class MainActivity : Activity() {
         if (!resumed) { notificationPending = true; return }
         if (!Settings.canDrawOverlays(this)) { render(); return }
         if (panelLaunchPending || startupRecovery) return
+        if (OverlayService.panelReady) { render(); return }
         panelLaunchPending = true
         try {
             getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE).edit().putBoolean(OverlayService.FAILED,false).apply()
@@ -183,13 +161,14 @@ class MainActivity : Activity() {
     }
 
     private fun awaitPanelReady(remaining: Int) {
-        if (isDestroyed || isFinishing || !resumed || page != Page.HOME || startupRecovery) {
+        if (isDestroyed || isFinishing || !resumed || startupRecovery) {
             panelLaunchPending = false
             return
         }
         if (OverlayService.panelReady) {
             panelLaunchPending = false
-            finish()
+            // The floating panel is ready; keep the Activity and selected page visible.
+            render()
             return
         }
         val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
@@ -221,7 +200,6 @@ class MainActivity : Activity() {
 
     private fun showStartupRecovery() {
         startupRecovery = true
-        attemptedLaunch = true
         awaitingOverlay = false
         notificationPending = false
         panelLaunchPending = false
@@ -258,7 +236,11 @@ class MainActivity : Activity() {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
             val overlay = ui.card()
             ui.add(overlay,ui.text("Yüzen kontrol paneli",CloudTextStyle.SUBTITLE))
-            ui.add(overlay,ui.text(if (Settings.canDrawOverlays(this)) "Ekran üstü izin açık" else "Ekran üstü izin gerekli",CloudTextStyle.CAPTION))
+            ui.add(overlay,ui.text(when {
+                OverlayService.panelReady -> "Yüzen panel açık"
+                Settings.canDrawOverlays(this) -> "Ekran üstü izin açık"
+                else -> "Ekran üstü izin gerekli"
+            },CloudTextStyle.CAPTION))
             ui.add(overlay,ui.button("Paneli aç") { requestOverlay() })
             ui.add(overlay,ui.button("Paneli kapat",CloudKind.SECONDARY) {
                 stopService(Intent(this,OverlayService::class.java))
@@ -314,8 +296,8 @@ class MainActivity : Activity() {
             ui.add(shell.body,ui.text("Yüzen kontrol paneli",CloudTextStyle.TITLE))
             val state = ui.card()
             ui.add(state,ui.text("Buğday simgesi",CloudTextStyle.SUBTITLE))
-            if (firstLaunchAfterBuildChange)
-                ui.add(state,ui.text("Yeni sürümün ilk açılışı. Paneli kendin açabilirsin.",CloudTextStyle.CAPTION))
+            if (OverlayService.panelReady)
+                ui.add(state,ui.text("Yüzen panel açık.",CloudTextStyle.CAPTION))
             ui.add(state,ui.text("CloudBot ekran kenarında çalışır. Simgeyi sürükleyebilir veya dokunarak kontrol panelini açabilirsin."))
             ui.add(state,ui.text(if (Settings.canDrawOverlays(this)) "Ekran üstü izin açık." else "Panel için diğer uygulamaların üzerinde gösterme izni gerekiyor.",CloudTextStyle.CAPTION))
             ui.add(state,ui.button(if (Settings.canDrawOverlays(this)) "Paneli aç" else "İzin ver") { requestOverlay() })
