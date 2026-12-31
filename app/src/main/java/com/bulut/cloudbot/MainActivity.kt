@@ -371,7 +371,7 @@ class MainActivity : Activity() {
         val db = cloudApp.farmCatalog ?: return
         val groups = listOf("farm_animal" to "Çiftlik hayvanları", "pet" to "Evcil hayvanlar",
             "sanctuary" to "Koruma alanı", "town_building" to "Kasaba hizmet binaları",
-            "area" to "Bölgeler", "event" to "Etkinlik türleri", "fish_species" to "Balık türleri", "town_visitor" to "Kasaba ziyaretçileri")
+            "area" to "Bölgeler", "tree_crop" to "Meyve ağaçları ve çalılar", "event" to "Etkinlik türleri", "fish_species" to "Balık türleri", "town_visitor" to "Kasaba ziyaretçileri")
         ui.dialog("Oyun bilgileri", "Yalnızca doğrulanmış statik bilgiler; güncel etkinlik takvimi değildir.", groups.map { (kind, label) ->
             val entries = db.domains.filter { it.category == kind }
             "$label (${entries.size})" to {

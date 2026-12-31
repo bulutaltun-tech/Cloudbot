@@ -62,8 +62,8 @@ class FarmCatalog private constructor(
 
     companion object {
         private fun android.database.Cursor.intOrNull(index: Int): Int? = if (isNull(index)) null else getInt(index)
-        private const val ASSET = "knowledge/farm_catalog_v4.sqlite"
-        private const val SHA256 = "ba0e2ce1e8c02e0d4d52408f135111540e4204cd0709a973ffefc381f9cb00d9"
+        private const val ASSET = "knowledge/farm_catalog_v5.sqlite"
+        private const val SHA256 = "590246016d0d81633ab1d1c63925d35fa34a116f64159dae98be18f06668e344"
         private fun digest(file: File): String {
             val sha = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
@@ -79,7 +79,7 @@ class FarmCatalog private constructor(
 
         @Synchronized
         private fun database(context: Context): SQLiteDatabase {
-            val file = File(context.noBackupFilesDir,"farm_catalog_v4.sqlite")
+            val file = File(context.noBackupFilesDir,"farm_catalog_v5.sqlite")
             if (!file.isFile || digest(file) != SHA256) {
                 val staging = File.createTempFile("farm_catalog_", ".tmp", context.noBackupFilesDir)
                 try {
@@ -101,7 +101,7 @@ class FarmCatalog private constructor(
             val domains = mutableListOf<CatalogDomain>()
             val domainFacts = mutableMapOf<String,MutableList<CatalogDomainFact>>()
             database(context).use { db ->
-                check(db.version == 4)
+                check(db.version == 5)
                 db.rawQuery("SELECT m.id,m.name,m.level,s.url,m.build_coins,m.build_seconds,m.xp,m.footprint FROM machine m JOIN source s ON s.id=m.source_id ORDER BY m.level,m.id",null).use { c ->
                     while (c.moveToNext()) items.add(CatalogItem(c.getString(0),c.getString(1),"machine",null,c.getInt(2),null,false,c.getString(3),buildCoins = c.intOrNull(4),
                         buildSeconds = c.intOrNull(5), xpMin = c.intOrNull(6), xpMax = c.intOrNull(6), footprint = c.getString(7)))
