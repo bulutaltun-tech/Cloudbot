@@ -104,7 +104,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    collapse: () -> Unit, settings: () -> Unit, errors: () -> Unit,
                    close: () -> Unit, captureEnabled: Boolean, captureStatus: String?, capture: () -> Unit,
                    visionEnabled: Boolean, visionStatus: String?, vision: () -> Unit,
-                   recognitionStatus: String?, recognize: () -> Unit): View {
+                   recognitionStatus: String?, recognize: () -> Unit,
+                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit): View {
         val panel = card()
         val header = row()
         header.addView(icon(R.drawable.ic_wheat, palette.primary))
@@ -133,6 +134,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (visionStatus != null) add(panel,text(visionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("Seçili görseli karşılaştır",CloudKind.SECONDARY,visionEnabled,recognize),CloudTokens.smallSpacing)
         if (recognitionStatus != null) add(panel,text(recognitionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control(if (taskRunning) "Görevi durdur" else "Görev motorunu başlat",CloudKind.SECONDARY,taskEnabled || taskRunning,task),CloudTokens.smallSpacing)
+        if (taskStatus != null) add(panel,text(taskStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,divider(),CloudTokens.smallSpacing)
         add(panel,setting("Ayarlar","",R.drawable.ic_settings,settings),0)
         add(panel,setting("Hata günlüğü","",R.drawable.ic_info,errors),0)

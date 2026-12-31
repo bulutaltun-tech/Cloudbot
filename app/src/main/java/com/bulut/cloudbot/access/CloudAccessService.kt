@@ -49,6 +49,14 @@ class CloudAccessService : AccessibilityService() {
             if (instance == null) result(VisionResult(null,0,VisionFailure.UNAVAILABLE))
             else instance.analyzeFrame(expectedPackage,template,options,result)
         }
+        /** One validated screen snapshot for all supplied local references. */
+        fun analyzeBatch(expectedPackage: String, templates: Map<String,Bitmap>,
+                         result: (Map<String,com.bulut.cloudbot.vision.VisionMatch?>?,Long) -> Unit) {
+            check(Looper.myLooper() == Looper.getMainLooper())
+            val instance = service
+            if (instance == null) result(null,0L)
+            else instance.analyzeBatchFrame(expectedPackage,templates,result)
+        }
         /** User-requested comparison against one local reference, without actions. */
         fun analyzeReference(expectedPackage: String, template: Bitmap, result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -263,6 +271,35 @@ class CloudAccessService : AccessibilityService() {
             }
             return WindowSnapshot(id,bounds,screen,display.rotation,mode)
         } finally { visible.forEach { it.recycle() } }
+    }
+
+    private fun analyzeBatchFrame(pkg: String, templates: Map<String,Bitmap>,
+        callback: (Map<String,com.bulut.cloudbot.vision.VisionMatch?>?,Long) -> Unit) {
+        if (analyzing) { callback(null,0L); return }
+        val token = epoch
+        analyzing = true
+        requestCapture(pkg) { frame, _ ->
+            if (frame == null) {
+                analyzing = false
+                callback(null,0L)
+            } else {
+                val at = SystemClock.elapsedRealtime()
+                val initial = try { snapshot(pkg) } catch (e: Exception) {
+                    journal.record(ErrorCode.VISION_FAILED,e); null
+                }
+                if (initial == null) {
+                    analyzing = false
+                    callback(null,0L)
+                } else vision.value.submitBatch(frame,templates) { result ->
+                    analyzing = false
+                    val current = if (token != epoch || service !== this || paused || target != pkg) null
+                    else try { snapshot(pkg) } catch (e: Exception) {
+                        journal.record(ErrorCode.VISION_FAILED,e); null
+                    }
+                    callback(if (current == initial && token == epoch && !paused && target == pkg) result else null,at)
+                }
+            }
+        }
     }
 
     private fun analyzeFrame(pkg: String,template: Bitmap?,options: MatchOptions?,

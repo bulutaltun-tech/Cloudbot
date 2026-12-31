@@ -349,6 +349,24 @@ class MainActivity : Activity() {
             ui.add(shell.body,ui.text("Bilgi kataloğu okunamadı.",CloudTextStyle.CAPTION))
             return
         }
+        val automation = com.bulut.cloudbot.automation.AutomationKnowledge(cloudApp)
+        val ruleCard = ui.card()
+        ui.add(ruleCard,ui.text("Görev kuralları",CloudTextStyle.SUBTITLE))
+        ui.add(ruleCard,ui.text("Bir görseli başlangıç, farklı bir görseli sonuç olarak seç. Sonuç görünür ve başlangıç kaybolursa dokunma doğrulanır. En fazla iki kural.",CloudTextStyle.CAPTION))
+        val configured = automation.rules()
+        configured.forEach { rule ->
+            val from = automation.reference(rule.trigger)?.topic ?: "Eksik görsel"
+            val to = automation.reference(rule.outcome)?.topic ?: "Eksik görsel"
+            val h = automation.experience(rule.id)
+            ui.add(ruleCard,ui.text("$from → $to • Başarı: ${h.succeeded}, hata: ${h.failed}",CloudTextStyle.CAPTION))
+        }
+        ui.add(ruleCard,ui.text("Bekleyen başlangıç: " + (automation.pending()?.let { automation.reference(it)?.topic } ?: "Yok"),CloudTextStyle.CAPTION))
+        ui.add(ruleCard,ui.button("Kuralları ve deneyimi temizle",CloudKind.SECONDARY) {
+            ui.dialog("Kuralları temizle","Kayıtlı görev kuralları ve deneyim sayıları silinecek; görseller korunacak.",listOf("Temizle" to {
+                automation.clearRules(); render()
+            }))
+        })
+        ui.add(shell.body,ruleCard)
         val selected = cloudApp.selectedVisualReference()
         ui.add(shell.body,ui.text("Seçili görsel: " + (selected?.topic ?: "Yok"),CloudTextStyle.SUBTITLE))
         ui.add(shell.body,ui.text("Kendin seçtiğin kırpılmış görseli ilgili konuya ekle. En az 16 × 16; en fazla 1024 piksel kenar ve 256.000 piksel toplam alan. Görseller cihazda kalır.",CloudTextStyle.CAPTION))
@@ -381,6 +399,19 @@ class MainActivity : Activity() {
             options.add("Test için seç" to {
                 try { store.select(ref); render() }
                 catch (e: Exception) { reportActionFailure(ErrorCode.REFERENCE_FAILED,e) }
+            })
+            options.add("Görev başlangıcı olarak seç" to {
+                try { com.bulut.cloudbot.automation.AutomationKnowledge(cloudApp).selectTrigger(ref); render() }
+                catch (e: Exception) { reportActionFailure(ErrorCode.DECISION_FAILED,e) }
+            })
+            options.add("Görev sonucu olarak kaydet" to {
+                try {
+                    com.bulut.cloudbot.automation.AutomationKnowledge(cloudApp).saveOutcome(ref)
+                    render()
+                } catch (e: Exception) {
+                    errors.record(ErrorCode.DECISION_FAILED,e)
+                    ui.dialog("Kural kaydedilemedi","Farklı bir başlangıç görseli seç; en fazla iki kural kaydedilebilir.",emptyList())
+                }
             })
             options.add("Görseli değiştir" to { pickReference(ref) })
             options.add("Görseli sil" to {

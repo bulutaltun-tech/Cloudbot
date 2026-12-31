@@ -56,6 +56,56 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         }
     }
 
+    /** Batch of at most four small local references against one borrowed frame.
+     * Same pixel snapshot and one bounded worker; no persistent images.
+     */
+    fun submitBatch(frame: CaptureFrame, templates: Map<String,Bitmap>,
+                    callback: (Map<String,VisionMatch?>?) -> Unit) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val region = Region(0,0,frame.bitmap.width,frame.bitmap.height)
+        val options = MatchOptions(region,.94,.95,listOf(1.0))
+        if (closed || templates.size !in 1..4 || !options.valid(frame.bitmap.width,frame.bitmap.height) ||
+            templates.values.any { it.isRecycled || it.width < 16 || it.height < 16 ||
+                it.width.toLong()*it.height > 256_000L || it.width > region.width || it.height > region.height }) {
+            callback(null); return
+        }
+        if (!busy.compareAndSet(false,true)) { callback(null); return }
+        try {
+            val search = copy(frame.bitmap,region)
+            val geometry = frame.geometry
+            val inputs = templates.mapValues { (_, bitmap) ->
+                Input(search,copy(bitmap,Region(0,0,bitmap.width,bitmap.height)),options,geometry)
+            }
+            // Do not retain the borrowed frame or its bitmap.
+            executor.execute {
+                val matches = try {
+                    if (closed) null else {
+                        if (!loaded) {
+                            check(OpenCVLoader.initLocal()) { "OpenCV native initialization failed" }
+                            loaded = true
+                        }
+                        inputs.mapValues { (_, input) -> match(input, requireUnique = true) }
+                    }
+                } catch (e: OutOfMemoryError) {
+                    journal.record(ErrorCode.VISION_FAILED,e); null
+                } catch (e: LinkageError) {
+                    journal.record(ErrorCode.VISION_FAILED,e); null
+                } catch (e: Exception) {
+                    journal.record(ErrorCode.VISION_FAILED,e); null
+                }
+                main.post {
+                    busy.set(false)
+                    try { callback(if (closed) null else matches) }
+                    catch (e: Exception) { journal.record(ErrorCode.VISION_FAILED,e) }
+                }
+            }
+        } catch (e: OutOfMemoryError) {
+            busy.set(false); journal.record(ErrorCode.VISION_FAILED,e); callback(null)
+        } catch (e: Exception) {
+            busy.set(false); journal.record(ErrorCode.VISION_FAILED,e); callback(null)
+        }
+    }
+
     /** Diagnostic only: match a small sample taken from the same frame, not object recognition. */
     fun probe(frame: CaptureFrame, callback: (VisionResult) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -137,14 +187,17 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         (deviation.toArray().firstOrNull() ?: 0.0) >= 2.0
     }
 
-    private fun match(input: Input): VisionMatch? = Mats().use outer@{ mats ->
+    private fun match(input: Input, requireUnique: Boolean = false): VisionMatch? = Mats().use outer@{ mats ->
         val screenGray = mats.mat()
         val screenHsv = mats.mat()
         val templateGray = mats.mat()
         val templateHsv = mats.mat()
         convert(input.search,screenGray,screenHsv)
         convert(input.template,templateGray,templateHsv)
-        if (!textured(templateGray)) return@outer null
+        if (!textured(templateGray)) {
+            if (requireUnique) error("Unusable reference texture")
+            return@outer null
+        }
         var best: VisionMatch? = null
         for (scale in input.options.scales.distinct()) {
             if (closed) break
@@ -188,6 +241,10 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                         if (point != null) {
                             val found = VisionMatch(r,shape,color,scale,point.first,point.second)
                             val previous = best
+                            if (requireUnique && previous != null &&
+                                (kotlin.math.abs(previous.bounds.x-r.x) > w/2 ||
+                                 kotlin.math.abs(previous.bounds.y-r.y) > h/2))
+                                error("Ambiguous reference match")
                             if (previous == null || minOf(shape,color) > minOf(previous.shapeScore,previous.hsvScore)) best = found
                         }
                     }

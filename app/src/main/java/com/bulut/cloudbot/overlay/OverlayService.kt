@@ -61,6 +61,7 @@ class OverlayService : Service() {
         override fun stop() = CloudAccessService.stopSession()
     })
     private val accessChanged: () -> Unit = {
+        taskRunner.stop("Erişilebilirlik veya hedef değişti; görev durdu.")
         if (!CloudAccessService.connected || CloudAccessService.targetPackage == null) controls.reset()
         controlError = false
         captureStatus = null
@@ -90,6 +91,30 @@ class OverlayService : Service() {
     private var recognitionStatus: String? = null
     private var recognitionGeneration = 0L
     private val main = Handler(Looper.getMainLooper())
+
+    private var taskStatus: String? = null
+    private val taskRunner by lazy {
+        com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
+            val view = attached
+            if (expanded || closing || view == null || !view.isAttachedToWindow || !view.isShown) false
+            else {
+                val location = IntArray(2)
+                view.getLocationOnScreen(location)
+                x < location[0] || x >= location[0] + view.width ||
+                    y < location[1] || y >= location[1] + view.height
+            }
+        }) { status ->
+            taskStatus = status
+            main.post { if (!closing && expanded && attached != null) safelyShow(true) }
+        }
+    }
+
+    private fun toggleTask() {
+        if (taskRunner.running) { taskRunner.stop(); return }
+        if (controls.state != AutomationControls.State.RUNNING || testingCapture || testingVision) return
+        safelyShow(false)
+        if (!closing) taskRunner.start()
+    }
 
     @Suppress("DEPRECATION")
     private val windowType: Int
@@ -179,9 +204,9 @@ class OverlayService : Service() {
         val status = when {
             controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
             !CloudAccessService.connected -> "Erişilebilirlik izni gerekli • Ayarlar"
-            controls.state == AutomationControls.State.RUNNING -> "Dokunma oturumu açık • Görev yok"
+            controls.state == AutomationControls.State.RUNNING -> if (taskRunner.running) "Görev motoru aktif" else "Dokunma oturumu açık"
             controls.state == AutomationControls.State.PAUSED -> "Dokunma duraklatıldı"
-            else -> "Dokunma hazır • Görev motoru yok\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
+            else -> "Dokunma hazır\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
         val view = if (panel) ui.wheatPanel(status,
             if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
@@ -190,10 +215,12 @@ class OverlayService : Service() {
             { performControl { controls.pause() } },
             { performControl { controls.stop() } },
             { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() },
-            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
+            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
             captureStatus, { testCapture() },
+            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
+            visionStatus, { testVision() }, recognitionStatus, { testReference() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            visionStatus, { testVision() }, recognitionStatus, { testReference() })
+            taskRunner.running,taskStatus,{ toggleTask() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -363,6 +390,7 @@ class OverlayService : Service() {
     }
 
     private fun performControl(action: () -> Boolean) {
+        taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null
         visionStatus = null
@@ -381,6 +409,7 @@ class OverlayService : Service() {
         .putExtra(EXTRA_PAGE,page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun openPage(page: String) {
+        taskRunner.stop()
         try {
             CloudAccessService.stopSession()
             controls.reset()
@@ -425,6 +454,7 @@ class OverlayService : Service() {
     }
 
     private fun closePanel() {
+        taskRunner.stop()
         panelReady = false
         closing = true
         CloudAccessService.stopSession()
@@ -433,6 +463,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        taskRunner.stop()
         panelReady = false
         closing = true
         CloudAccessService.removeListener(accessChanged)
