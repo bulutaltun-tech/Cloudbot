@@ -1,0 +1,32 @@
+[
+  {
+    "images": [
+      "fixtures/left.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"goal\": \"HARVEST\",\n  \"safe\": true,\n  \"gesture\": \"TAP\",\n  \"box\": [50, 288, 500, 600],\n  \"destination\": null,\n  \"item\": \"\",\n  \"evidence\": \"HARVEST button\",\n  \"expected\": \"Harvest button is tapped, and the crop is harvested.\"\n}"
+    },
+    "seconds": 12.68,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2803996 kB",
+      "VmRSS:\t 2803996 kB"
+    ]
+  },
+  {
+    "images": [
+      "fixtures/right.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"goal\": \"HARVEST\",\n  \"safe\": true,\n  \"gesture\": \"TAP\",\n  \"box\": [50, 280, 550, 600],\n  \"destination\": null,\n  \"item\": \"\",\n  \"evidence\": \"HARVEST button\",\n  \"expected\": \"Harvest button is tapped, and the crop is harvested\"\n}"
+    },
+    "seconds": 16.04,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2870612 kB",
+      "VmRSS:\t 2866676 kB"
+    ]
+  }
+]

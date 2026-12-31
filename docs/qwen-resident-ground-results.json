@@ -1,0 +1,32 @@
+[
+  {
+    "images": [
+      "fixtures/left.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"bbox_2d\": [46, 298, 478, 688]\n}"
+    },
+    "seconds": 5.71,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2803700 kB",
+      "VmRSS:\t 2803700 kB"
+    ]
+  },
+  {
+    "images": [
+      "fixtures/right.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"bbox_2d\": [544, 315, 964, 681],\n  \"label\": \"HARVEST button\"\n}"
+    },
+    "seconds": 6.31,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2838912 kB",
+      "VmRSS:\t 2835092 kB"
+    ]
+  }
+]

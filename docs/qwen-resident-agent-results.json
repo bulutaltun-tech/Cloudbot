@@ -1,0 +1,64 @@
+[
+  {
+    "images": [
+      "fixtures/left.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"goal\": \"HARVEST\",\n  \"safe\": true,\n  \"gesture\": \"TAP\",\n  \"box\": [60, 288, 520, 688],\n  \"destination\": null,\n  \"item\": \"\",\n  \"evidence\": \"visible target\",\n  \"expected\": \"harvest ripe crop\"\n}"
+    },
+    "seconds": 13.68,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2799384 kB",
+      "VmRSS:\t 2799384 kB"
+    ]
+  },
+  {
+    "images": [
+      "fixtures/right.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\n  \"goal\": \"HARVEST\",\n  \"safe\": true,\n  \"gesture\": \"TAP\",\n  \"box\": [584, 328, 968, 672],\n  \"destination\": null,\n  \"item\": \"\",\n  \"evidence\": \"visible target\",\n  \"expected\": \"visible result\"\n}"
+    },
+    "seconds": 10.47,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2863332 kB",
+      "VmRSS:\t 2859668 kB"
+    ]
+  },
+  {
+    "images": [
+      "fixtures/verify_before.png",
+      "fixtures/verify_after.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\"verified\":true}"
+    },
+    "seconds": 10.55,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2927492 kB",
+      "VmRSS:\t 2923736 kB"
+    ]
+  },
+  {
+    "images": [
+      "fixtures/verify_before.png",
+      "fixtures/verify_before.png"
+    ],
+    "response": {
+      "role": "assistant",
+      "content": "{\"verified\":false}"
+    },
+    "seconds": 9.22,
+    "pid": 6,
+    "rss": [
+      "VmHWM:\t 2976672 kB",
+      "VmRSS:\t 2972908 kB"
+    ]
+  }
+]

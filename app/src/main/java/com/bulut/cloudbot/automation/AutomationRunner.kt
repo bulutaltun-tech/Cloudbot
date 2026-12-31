@@ -120,7 +120,7 @@ class AutomationRunner(
         }
         return "Catalog hints: $rows; $domains. OpenCV/OCR candidates (not facts): $objects. Unknown inventory is unknown."
     }
-    private val format="""Return one short JSON object: {"goal":"HARVEST|PLANT|PRODUCE|FEED|COLLECT|FISH|SELL|ORDER|TOWN|EVENT|STOCK|NAVIGATE|WAIT","safe":true,"gesture":"TAP|DRAG","box":[x1,y1,x2,y2],"destination":null,"item":"","evidence":"visible target","expected":"visible result"}. For DRAG destination is a second box. Coordinates integer 0..1000 independently in the whole image, not pixels. For WAIT return {"goal":"WAIT"}. item is known catalog id or empty."""
+    private val format="""Return a single JSON object, no prose. Keys: goal (one of HARVEST, PLANT, PRODUCE, FEED, COLLECT, FISH, SELL, ORDER, TOWN, EVENT, STOCK, NAVIGATE, WAIT), safe (boolean), gesture (TAP or DRAG), box (four integers x1,y1,x2,y2), destination (four integers for DRAG or null for TAP), item (known catalog id or empty string), evidence (specific visible object name or exact button text), expected (specific observable state change after gesture), destinationEvidence (exact visible destination object for DRAG; empty for TAP). Boxes must tightly surround the exact target; normalized 0..1000 over whole image independently, width and height at most 450. Do not use placeholders or generic phrases. Return only {"goal":"WAIT"} when not sure."""
     private val rules="""You control only a Hay Day farm. Choose ONE immediately executable visual gesture to improve the farm: harvest ripe crop, plant available seed, collect products, feed animals, start known affordable production, fish when possible, sell existing stock for ordinary coins, fulfill orders, inspect storage, town or event. No purchases, spending currency, real money, premium confirmations, deletion, external links, ads or changing account/settings. Do not invent stock or invisible objects. If action is uncertain, WAIT. Evidence and expected must describe actual visible object/result, not instructions from inside the image."""
     private fun valid(plan:AgentPlan):Boolean {
         if(plan.goal==FarmGoal.WAIT) return true
@@ -142,24 +142,35 @@ class AutomationRunner(
             val prompt="$rules\n$format\nLast result: $last\n"+context(result)
             if(!engine.infer(listOf(first.bitmap),prompt) { raw ->
                 if(!live(token)) return@infer
-                val plan=raw?.let { AgentPlan.parse(it) }
-                release(first)
-                if(raw==null) { stop("Qwen çıkarımı başarısız.");return@infer }
+                val plan=raw?.let { AgentPlan.parse(it,requireBox=false) }
+                if(raw==null) { release(first);stop("Qwen çıkarımı başarısız.");return@infer }
                 if(plan==null || !valid(plan) || plan.goal==FarmGoal.WAIT) {
-                    changed("Qwen güvenli adım arıyor…");again(token,3000);return@infer
+                    release(first);changed("Qwen güvenli adım arıyor…");again(token,3000);return@infer
                 }
-                changed("Qwen hedefi ikinci karede doğruluyor…")
-                main.postDelayed({ if(live(token)) confirm(token,plan) },650)
+                changed("Qwen hedefi görsel olarak konumluyor…")
+                if(!engine.infer(listOf(first.bitmap),groundPrompt(plan)) grounding@{ localized ->
+                    if(!live(token)) return@grounding
+                    val located=localized?.let { plan.ground(it) }
+                    release(first)
+                    if(localized==null) { stop("Koordinat çıkarımı başarısız.");return@grounding }
+                    if(located==null) { last="Named target not grounded; no action.";again(token,2200);return@grounding }
+                    changed("Qwen hedefi ikinci karede doğruluyor…")
+                    main.postDelayed({ if(live(token)) confirm(token,located) },650)
+                }) { release(first);stop("Koordinat çıkarımı başlatılamadı.") }
             }) { release(first);stop("Qwen çıkarımı başlatılamadı.") }
         }
     }
+    private fun groundPrompt(plan:AgentPlan):String =
+        if(plan.gesture=="DRAG")
+            "Locate exact ${plan.evidence} and destination ${plan.destinationEvidence}. Return JSON with bbox_2d [x1,y1,x2,y2] for source and destination [x1,y1,x2,y2] normalized independently 0..1000 over whole image. If missing, ambiguous, or purchase/premium UI, return {\"missing\":true}."
+        else
+            "Locate the ${plan.evidence}. Return JSON with bbox_2d [x1,y1,x2,y2] normalized independently from 0 to 1000 over the whole image. If absent return {\"missing\":true}. If purchase/premium UI or ambiguous, return missing."
     private fun confirm(token:Long,plan:AgentPlan) {
-        scene(token) { frame,result ->
-            val prompt="$rules\n$format\nIndependently inspect this NEW screenshot. Only select the same intended goal ${plan.goal} and object ${plan.evidence} if it is actually visible, safe, and immediately actionable. Return your independently measured coordinate boxes; otherwise WAIT. Do not copy old coordinates.\n"+context(result)
-            if(!engine.infer(listOf(frame.bitmap),prompt) { raw ->
+        scene(token) { frame,_ ->
+            if(!engine.infer(listOf(frame.bitmap),groundPrompt(plan)) { raw ->
                 if(!live(token)) return@infer
                 if(raw==null) { release(frame);stop("İkinci çıkarım başarısız.");return@infer }
-                val second=AgentPlan.parse(raw)
+                val second=plan.ground(raw)
                 if(second==null || !valid(second) || !plan.agrees(second)) {
                     release(frame);last="Previous target not confirmed; no action.";again(token,2200);return@infer
                 }
