@@ -17,15 +17,27 @@ enum class ErrorCode(val id: String, val module: String, val description: String
     DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız."),
     KNOWLEDGE_FAILED("CB-KNOW-001", "Bilgi kataloğu", "Mekanik kataloğu okunamadı."),
     REFERENCE_FAILED("CB-VIS-002", "Görsel kütüphane", "Görsel referans işlemi başarısız."),
-    UPDATE_FAILED("CB-UPD-001", "Güncelleme", "Güncelleme işlemi başarısız.")
+    UPDATE_FAILED("CB-UPD-001", "Güncelleme", "Güncelleme işlemi başarısız."),
+    UPDATE_AUTH_MISSING("CB-UPD-002", "Güncelleme", "GitHub erişimi reddedildi; kayıtlı veya oturumluk anahtar yok."),
+    UPDATE_AUTH_REJECTED("CB-UPD-003", "Güncelleme", "GitHub HTTP 401: anahtar geçersiz, iptal edilmiş veya süresi dolmuş."),
+    UPDATE_AUTH_FORBIDDEN("CB-UPD-004", "Güncelleme", "GitHub HTTP 403: depo okuma izni veya hesap politikası engeli."),
+    UPDATE_REPO_NOT_FOUND("CB-UPD-005", "Güncelleme", "GitHub HTTP 404: depo veya dosya bulunamadı ya da anahtar erişemiyor."),
+    UPDATE_RATE_LIMIT("CB-UPD-006", "Güncelleme", "GitHub istek sınırına ulaşıldı; daha sonra tekrar dene."),
+    UPDATE_ASSET_ACCESS("CB-UPD-007", "Güncelleme", "Yayın dosyası bağlantısı erişilemedi; tekrar kontrol et."),
+    UPDATE_CHECK_FAILED("CB-UPD-008", "Güncelleme", "Sürüm bilgisi kontrolü veya yayın manifesti doğrulaması başarısız."),
+    UPDATE_DOWNLOAD_FAILED("CB-UPD-009", "Güncelleme", "APK veya delta indirme/doğrulaması başarısız."),
+    UPDATE_INSTALL_FAILED("CB-UPD-010", "Güncelleme", "Android APK kurulum oturumu başarısız."),
+    UPDATE_HTTP_FAILED("CB-UPD-011", "Güncelleme", "GitHub beklenmeyen bir HTTP yanıtı verdi."),
+    UPDATE_NETWORK_FAILED("CB-UPD-012", "Güncelleme", "GitHub bağlantısı kurulamadı veya ağ aktarımı kesildi.")
 }
 
-data class ErrorEntry(val timeMillis: Long, val code: ErrorCode, val trace: String) {
+data class ErrorEntry(val timeMillis: Long, val code: ErrorCode, val trace: String, val build: Long? = null) {
     fun timeLabel(): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.ROOT).format(Date(timeMillis))
 
     fun report(): String = listOf(
         code.id, timeLabel(), code.module, code.description,
+        "Build: " + (build?.toString() ?: "bilinmiyor"),
         if (trace.isBlank()) "Stack trace yok." else trace
     ).joinToString("\n")
 }

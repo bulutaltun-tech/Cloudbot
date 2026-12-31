@@ -1,5 +1,6 @@
 package com.bulut.cloudbot.update
 
+import com.bulut.cloudbot.diagnostics.ErrorCode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +27,8 @@ class GitHubUpdates(private val token: String?) {
         connection.setRequestProperty("User-Agent","CloudBot-Updater")
         if (url.host == "api.github.com" && redirects == 0 && !token.isNullOrBlank())
             connection.setRequestProperty("Authorization","Bearer " + token)
-        val status = connection.responseCode
+        val status = try { connection.responseCode }
+        catch (e: Exception) { connection.disconnect(); throw e }
         if (status in listOf(301,302,303,307,308)) {
             val location = connection.getHeaderField("Location")
             connection.disconnect()
@@ -36,14 +38,18 @@ class GitHubUpdates(private val token: String?) {
             return open(next,accept,redirects+1)
         }
         if (status != 200) {
+            val rateLimited = status == 429 || (status == 403 &&
+                (connection.getHeaderField("X-RateLimit-Remaining") == "0" ||
+                    connection.getHeaderField("Retry-After") != null))
             connection.disconnect()
-            if (status == 401 || status == 403 || status == 404) throw UpdateAccessException()
-            error("GitHub update request failed: HTTP " + status)
+            throw UpdateRequestException(UpdateHttpFailure.classify(
+                status, rateLimited, url.host == "api.github.com", !token.isNullOrBlank()))
         }
         return connection
     }
     private fun <T> response(url: URL,accept: String,block: (InputStream) -> T): T {
-        val connection = open(url,accept)
+        val connection = try { open(url,accept) }
+        catch (e: java.io.IOException) { throw UpdateRequestException(ErrorCode.UPDATE_NETWORK_FAILED).apply { initCause(e) } }
         try { return connection.inputStream.use(block) }
         finally { connection.disconnect() }
     }
@@ -144,4 +150,4 @@ class GitHubUpdates(private val token: String?) {
         }
     }
 }
-class UpdateAccessException : Exception("GitHub repository access required")
+

@@ -236,7 +236,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val panel = card()
         add(panel,text("GitHub erişimi",CloudTextStyle.SUBTITLE))
-        add(panel,text("Yalnız Cloudbot deposu için Contents: Read erişimine sahip fine-grained token. Anahtarı sohbet veya günlükte paylaşma.",CloudTextStyle.CAPTION))
+        add(panel,text("Yalnız Cloudbot deposu için Contents: Read erişimine sahip fine-grained token. Anahtarı sohbet veya günlükte paylaşma. Yalnız oturum seçilirse uygulama kapanınca veya güncellenince tekrar girmen gerekir; şifreli hatırlama isteğe bağlıdır.",CloudTextStyle.CAPTION))
         val field = input("GitHub okuma anahtarı").apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

@@ -11,13 +11,22 @@ import java.io.FileNotFoundException
 class ErrorJournal(context: Context) {
     private val file = AtomicFile(File(context.applicationContext.filesDir, "cloudbot-errors.json"))
 
+    private val build: Long? by lazy {
+        runCatching {
+            @Suppress("DEPRECATION")
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            @Suppress("DEPRECATION")
+            if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        }.getOrNull()
+    }
+
     companion object {
         const val MAX_ENTRIES = 60
     }
 
     @Synchronized
     fun record(code: ErrorCode, error: Throwable? = null): Boolean = try {
-        val entry = ErrorEntry(System.currentTimeMillis(), code, ErrorTrace.from(error))
+        val entry = ErrorEntry(System.currentTimeMillis(), code, ErrorTrace.from(error), build)
         write((listOf(entry) + read()).take(MAX_ENTRIES))
         true
     } catch (_: Exception) {
@@ -39,7 +48,8 @@ class ErrorJournal(context: Context) {
             ErrorEntry(
                 item.getLong("time"),
                 ErrorCode.valueOf(item.getString("code")),
-                item.getString("trace").take(ErrorTrace.MAX_CHARS)
+                item.getString("trace").take(ErrorTrace.MAX_CHARS),
+                item.optLong("build", -1L).takeIf { it > 0 }
             )
         }
     }
@@ -58,7 +68,8 @@ class ErrorJournal(context: Context) {
             array.put(JSONObject()
                 .put("time", entry.timeMillis)
                 .put("code", entry.code.name)
-                .put("trace", entry.trace))
+                .put("trace", entry.trace)
+                .put("build", entry.build ?: -1L))
         }
         val data = array.toString().toByteArray(Charsets.UTF_8)
         val stream = file.startWrite()

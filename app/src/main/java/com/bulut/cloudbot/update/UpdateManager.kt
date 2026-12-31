@@ -49,10 +49,15 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
         val app = context.applicationInfo
         return if (app.splitSourceDirs.isNullOrEmpty()) File(app.sourceDir) else null
     }
-    private fun report(e: Throwable,message: String,offer: UpdateOffer? = null) {
-        // Log only fixed error codes / class names, never HTTP URLs, credential or response contents.
-        journal.record(ErrorCode.UPDATE_FAILED,IllegalStateException(e.javaClass.simpleName))
-        set(UpdateState(UpdatePhase.FAILURE,message,offer))
+    private fun report(e: Exception, fallback: ErrorCode, message: String, offer: UpdateOffer? = null) {
+        // Preserve the real stack and cause chain; ErrorTrace masks all exception messages.
+        val code = when (e) {
+            is UpdateRequestException -> e.code
+            else -> fallback
+        }
+        journal.record(code,e)
+        val detail = if (code == fallback) message else code.description
+        set(UpdateState(UpdatePhase.FAILURE,detail + " (" + code.id + ")",offer))
     }
     fun check() {
         if (busy()) return
@@ -62,9 +67,9 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
                 val offer = GitHubUpdates(credentials.token()).check(currentBuild(),baseFile())
                 if (offer == null) set(UpdateState(UpdatePhase.CURRENT,"Yeni güncelleme bulunamadı."))
                 else set(UpdateState(UpdatePhase.OFFER,"Sürüm 0.1." + offer.build + " hazır.",offer))
-            } catch (e: UpdateAccessException) {
-                report(e,"Özel depoya erişim gerekli. GitHub okuma anahtarını gir veya kontrol et.")
-            } catch (e: Exception) { report(e,"Güncelleme kontrolü başarısız.") }
+            } catch (e: Exception) {
+                report(e,ErrorCode.UPDATE_CHECK_FAILED,"Güncelleme kontrolü başarısız.")
+            }
         }
     }
     fun download(fullOnly: Boolean) {
@@ -99,7 +104,7 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
                 set(UpdateState(UpdatePhase.READY,"APK doğrulandı. Kurulum için onay ver.",offer))
             } catch (e: Exception) {
                 ready.delete(); patch.delete()
-                report(e,if (delta != null) "Delta uygulanamadı. Tam APK seçeneğini kullanabilirsin." else "APK indirme/doğrulama başarısız.",offer)
+                report(e,ErrorCode.UPDATE_DOWNLOAD_FAILED,if (delta != null) "Delta uygulanamadı. Tam APK seçeneğini kullanabilirsin." else "APK indirme/doğrulama başarısız.",offer)
             }
         }
     }
@@ -158,7 +163,7 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
                 ready.delete()
             } catch (e: Exception) {
                 if (id >= 0) runCatching { installer.abandonSession(id) }
-                report(e,"Android kurulum oturumu açılamadı.",offer)
+                report(e,ErrorCode.UPDATE_INSTALL_FAILED,"Android kurulum oturumu açılamadı.",offer)
             }
         }
     }
@@ -171,7 +176,11 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 confirmation = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT,Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                if (confirmation == null) set(UpdateState(UpdatePhase.FAILURE,"Android kurulum onayı alınamadı.",offer))
+                if (confirmation == null) {
+                    journal.record(ErrorCode.UPDATE_INSTALL_FAILED)
+                    sessionId = -1
+                    set(UpdateState(UpdatePhase.FAILURE,"Android kurulum onayı alınamadı.",offer))
+                }
                 else set(UpdateState(UpdatePhase.CONFIRM,"Android kurulum onayı bekliyor.",offer))
             }
             PackageInstaller.STATUS_SUCCESS -> {
@@ -180,6 +189,8 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
             }
             else -> {
                 confirmation = null; sessionId = -1
+                if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE) != PackageInstaller.STATUS_FAILURE_ABORTED)
+                    journal.record(ErrorCode.UPDATE_INSTALL_FAILED)
                 set(UpdateState(UpdatePhase.FAILURE,"Kurulum tamamlanmadı veya iptal edildi.",offer))
             }
         }

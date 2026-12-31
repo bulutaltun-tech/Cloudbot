@@ -29,6 +29,8 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var startupRecovery = false
+    private var firstLaunchAfterBuildChange = false
+    private var startupBuild = 0L
     private var panelLaunchPending = false
     private var awaitingOverlay = false
     private var attemptedLaunch = false
@@ -66,6 +68,9 @@ class MainActivity : Activity() {
         }
         ui = CloudUi(this,dark)
         cloudApp.updates.addListener(updateChanged)
+        startupBuild = runCatching { cloudApp.updates.currentBuild() }.getOrDefault(0L)
+        firstLaunchAfterBuildChange = startupBuild > 0 &&
+            startupBuild != preferences.getLong("last_opened_build",0L)
         val priorCrash = runCatching { errors.read().firstOrNull { it.code == ErrorCode.APP_CRASH } }.getOrNull()
         if (priorCrash != null && priorCrash.timeMillis > preferences.getLong("recovered_crash_at",0L)) {
             showStartupRecovery()
@@ -91,15 +96,29 @@ class MainActivity : Activity() {
             window.decorView.post { if (resumed && !isFinishing && !isDestroyed) startPanelService() }
             return
         }
-        if (page != Page.HOME) { render(); return }
+        if (page != Page.HOME) {
+            render()
+            rememberSuccessfulStartup()
+            return
+        }
         val returning = awaitingOverlay
         awaitingOverlay = false
         val failed = getSharedPreferences(OverlayService.PREFS, MODE_PRIVATE)
             .getBoolean(OverlayService.FAILED, false)
-        if (Settings.canDrawOverlays(this) && (returning || (!attemptedLaunch && !failed))) {
+        if (Settings.canDrawOverlays(this) &&
+            (returning || (!firstLaunchAfterBuildChange && !attemptedLaunch && !failed))) {
             attemptedLaunch = true
             window.decorView.post { if (resumed && !isFinishing && !isDestroyed && page == Page.HOME) launchPanel() }
-        } else render()
+        } else {
+            render()
+            rememberSuccessfulStartup()
+        }
+    }
+    private fun rememberSuccessfulStartup() {
+        if (!startupRecovery && firstLaunchAfterBuildChange && startupBuild > 0) {
+            // First launch of every installed version remains visible; explicit panel launch still works.
+            preferences.edit().putLong("last_opened_build",startupBuild).apply()
+        }
     }
     override fun onPause() {
         resumed = false
@@ -207,7 +226,8 @@ class MainActivity : Activity() {
         notificationPending = false
         panelLaunchPending = false
         val entries = runCatching { errors.read() }.getOrDefault(emptyList())
-        val recent = entries.take(5)
+        val crash = entries.firstOrNull { it.code == ErrorCode.APP_CRASH }
+        val recent = (listOfNotNull(crash) + entries.filter { it !== crash }).take(5)
         val report = if (recent.isEmpty()) "Henüz kayıtlı hata yok." else recent.joinToString("\n\n") { it.report() }
         ui.recoveryScreen(this,report,{
             try {
@@ -294,6 +314,8 @@ class MainActivity : Activity() {
             ui.add(shell.body,ui.text("Yüzen kontrol paneli",CloudTextStyle.TITLE))
             val state = ui.card()
             ui.add(state,ui.text("Buğday simgesi",CloudTextStyle.SUBTITLE))
+            if (firstLaunchAfterBuildChange)
+                ui.add(state,ui.text("Yeni sürümün ilk açılışı. Paneli kendin açabilirsin.",CloudTextStyle.CAPTION))
             ui.add(state,ui.text("CloudBot ekran kenarında çalışır. Simgeyi sürükleyebilir veya dokunarak kontrol panelini açabilirsin."))
             ui.add(state,ui.text(if (Settings.canDrawOverlays(this)) "Ekran üstü izin açık." else "Panel için diğer uygulamaların üzerinde gösterme izni gerekiyor.",CloudTextStyle.CAPTION))
             ui.add(state,ui.button(if (Settings.canDrawOverlays(this)) "Paneli aç" else "İzin ver") { requestOverlay() })
