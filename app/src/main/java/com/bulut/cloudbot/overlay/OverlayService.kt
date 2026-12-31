@@ -415,9 +415,11 @@ class OverlayService : Service() {
             testingVision = false
             if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
                 ocrStatus = if (result.failure != null) "OCR yapılamadı: " + result.failure.name
-                else if (result.candidates.isEmpty()) "Sayısal aday yok • ${result.elapsedMs} ms"
-                else "OCR: ${result.candidates.size} aday • ${result.elapsedMs} ms • " +
-                    result.candidates.take(4).joinToString(" / ") { it.value }
+                else "OCR • ${result.elapsedMs} ms\n" +
+                    com.bulut.cloudbot.vision.HudKind.values().joinToString(" • ") { kind ->
+                        val value=result.counters.firstOrNull { it.kind==kind }?.value
+                        kind.title+" "+(value?.let { String.format(java.util.Locale("tr","TR"),"%,d",it) } ?: "?")
+                    }
             }
             if (!closing && expanded && attached != null) safelyShow(true)
         }
@@ -596,4 +598,5 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 }
+
 

@@ -29,7 +29,11 @@ data class CatalogMachineInstance(val ordinal: Int, val level: Int, val cost: In
 
 data class CatalogDomainFact(val field: String, val value: String, val unit: String, val source: String)
 data class CatalogDomain(val id: String, val category: String, val name: String,
-    val level: Int?, val reputationLevel: Int?, val source: String, val facts: List<CatalogDomainFact>)
+    val level: Int?, val reputationLevel: Int?, val source: String, val facts: List<CatalogDomainFact>) {
+    fun recognitionReferences(): List<VisualReference> =
+        if (category in setOf("farm_animal","pet","sanctuary","tree_crop","town_building"))
+            (1..3).map { VisualReference("scene_domain","$id:visual:$it") } else emptyList()
+}
 
 /** Compact immutable index; no network, no ongoing polling or image decoding. */
 class FarmCatalog private constructor(
@@ -40,7 +44,7 @@ class FarmCatalog private constructor(
     val domains: List<CatalogDomain>
 ) {
     private val byId = items.associateBy { it.id }
-    private val refById by lazy { items.flatMap { it.references() }.associateBy { it.id } }
+    private val refById by lazy { (items.flatMap { it.references() } + domains.flatMap { it.recognitionReferences() }).associateBy { it.id } }
     private val refByModuleTopic by lazy { refById.values.associateBy { it.moduleId to it.topic } }
     fun item(id: String): CatalogItem? = byId[id]
     fun ingredients(id: String): List<CatalogIngredient> = recipes[id].orEmpty()
@@ -152,3 +156,4 @@ class FarmCatalog private constructor(
         }
     }
 }
+

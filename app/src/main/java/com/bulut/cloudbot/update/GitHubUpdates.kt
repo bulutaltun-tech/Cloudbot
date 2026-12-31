@@ -106,22 +106,26 @@ class GitHubUpdates(private val token: String?) {
         require(apk.getString("name") == full.name && apk.getLong("size") == full.size &&
             (full.digest == null || full.digest == apkSha))
         var choice: UpdateDelta? = null
+        var reason: DeltaUnavailable? = if (base == null || !base.isFile || !base.canRead())
+            DeltaUnavailable.NO_BASE else DeltaUnavailable.NO_PATCH
         val deltas = manifest.getJSONArray("deltas")
         for (i in 0 until deltas.length()) {
             val d = deltas.getJSONObject(i)
-            if (d.getLong("fromBuild") != currentBuild || base == null) continue
+            if (d.getLong("fromBuild") != currentBuild || base == null || reason == DeltaUnavailable.NO_BASE) continue
+            reason = DeltaUnavailable.ASSET_MISMATCH
             val baseSha = safeSha(d.getString("baseSha256"))
             val baseSize = d.getLong("baseSize")
             val asset = assets[d.getString("name")] ?: continue
             val sha = safeSha(d.getString("sha256"))
             if (asset.name != "CloudBot-" + currentBuild + "-" + latest.first + ".delta" ||
                 asset.size != d.getLong("size") || asset.size >= full.size ||
-                (asset.digest != null && asset.digest != sha) || base.length() != baseSize ||
-                DeltaFormat.sha256(base) != baseSha) continue
+                (asset.digest != null && asset.digest != sha)) continue
+            reason = deltaBaseIssue(base.length(),baseSize,{ DeltaFormat.sha256(base) },baseSha)
+            if (reason != null) continue
             choice = UpdateDelta(currentBuild,baseSha,baseSize,asset,sha)
             break
         }
-        return UpdateOffer(latest.first,full,apkSha,choice)
+        return UpdateOffer(latest.first,full,apkSha,choice,reason)
     }
 
     fun download(asset: ReleaseAsset,sha: String,target: File,progress: (Long,Long) -> Unit) {
@@ -150,4 +154,5 @@ class GitHubUpdates(private val token: String?) {
         }
     }
 }
+
 

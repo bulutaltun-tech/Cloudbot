@@ -76,6 +76,10 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
         if (busy()) return
         val offer = state.offer ?: return
         val delta = if (fullOnly) null else offer.delta
+        if (!fullOnly && delta == null) {
+            set(UpdateState(UpdatePhase.OFFER,offer.deltaUnavailable?.explanation ?: "Delta bulunamadı.",offer))
+            return
+        }
         set(UpdateState(UpdatePhase.DOWNLOADING,if (delta == null) "Tam APK indiriliyor…" else "Delta indiriliyor…",offer))
         worker.execute {
             try {
@@ -197,3 +201,4 @@ class UpdateManager(private val context: Context,private val journal: ErrorJourn
     }
     fun confirmationIntent(): Intent? = confirmation
 }
+

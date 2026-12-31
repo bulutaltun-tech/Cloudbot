@@ -45,7 +45,11 @@ internal fun sceneObject(kind: ObjectKind,id: String?,label: String,bounds: Regi
 }
 
 internal fun sceneScales(calibration: ReferenceCalibration?,w: Int,h: Int): List<Double> {
-    val base=calibration?.scales(w,h)?.let { if (it.size == 3) it[1] else 1.0 } ?: 1.0
+    val base=calibration?.takeIf { it.valid() && w>0 && h>0 }?.let {
+        val x=w.toDouble()/it.width
+        val y=h.toDouble()/it.height
+        if (x in .5..2.0 && y in .5..2.0 && abs(x/y-1.0)<=.03) (x+y)/2 else 1.0
+    } ?: 1.0
     return listOf(.65,.82,1.0,1.22,1.5).map { (it*base).coerceIn(.5,2.0) }.distinct()
 }
 
@@ -59,7 +63,7 @@ internal fun <T> scenePage(all: List<T>, offset: Int): List<T> =
  * Repeated similar-sized, nearby non-overlapping patches support a field cluster.
  */
 internal fun repeatedFieldPatches(input: List<Region>): List<Region> {
-    val patches=input.filter { it.width > 0 && it.height > 0 }.take(160)
+    val patches=input.filter { it.width > 0 && it.height > 0 }.take(384)
     fun similar(a: Region,b: Region): Boolean {
         val dx=abs(a.x+a.width/2.0-b.x-b.width/2.0)
         val dy=abs(a.y+a.height/2.0-b.y-b.height/2.0)
@@ -78,7 +82,7 @@ internal fun mergeScene(objects: List<SceneObject>): List<SceneObject> {
     val valid=objects.filter { it.confidence.isFinite() && it.confidence in 0.0..1.0 }
     val local=valid.filter { it.evidence==ObjectEvidence.LOCAL_REFERENCE }
     val conflicts=local.filter { a -> local.any { b ->
-        (a.referenceId ?: a.id) != (b.referenceId ?: b.id) && sameObject(a.bounds,b.bounds)
+        (a.kind != b.kind || a.id != b.id) && sameObject(a.bounds,b.bounds)
     } }
     val kept=mutableListOf<SceneObject>()
     valid.filterNot { it in conflicts }.sortedWith(compareByDescending<SceneObject> { it.confidence }
@@ -86,7 +90,7 @@ internal fun mergeScene(objects: List<SceneObject>): List<SceneObject> {
         if (kept.none { it.evidence==obj.evidence && it.id==obj.id &&
             it.kind==obj.kind && sameObject(it.bounds,obj.bounds) }) kept.add(obj)
     }
-    return kept.take(80)
+    return kept.take(384)
 }
 
 data class SceneVisionResult(val objects: List<SceneObject>,val elapsedMs: Long,
@@ -94,3 +98,4 @@ data class SceneVisionResult(val objects: List<SceneObject>,val elapsedMs: Long,
 data class SceneResult(val objects: List<SceneObject>,val elapsedMs: Long,
                        val scannedReferences: Int,val availableReferences: Int,
                        val visualFailure: VisionFailure? = null,val ocrFailure: VisionFailure? = null)
+

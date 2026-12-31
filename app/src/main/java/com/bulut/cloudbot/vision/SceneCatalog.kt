@@ -32,8 +32,16 @@ object SceneCatalog {
             "lamb" to "Kuzu","goat" to "Keçi","honey_bee" to "Bal arısı",
             "duck" to "Ördek","squirrel" to "Sincap","lobster" to "Istakoz"
         )
-        for (domain in catalog.domains.filter { it.category in setOf("farm_animal","pet","sanctuary") }) {
-            val label = SceneLabel(ObjectKind.ANIMAL,domain.id,domain.name)
+        for (domain in catalog.domains.filter { it.recognitionReferences().isNotEmpty() }) {
+            val kind = when (domain.category) {
+                "tree_crop" -> ObjectKind.CROP
+                "town_building" -> ObjectKind.MACHINE
+                else -> ObjectKind.ANIMAL
+            }
+            val label = SceneLabel(kind,domain.id,domain.name)
+            domain.recognitionReferences().filter { app.visualReferences.has(it) }.forEach { ref ->
+                refs.add(ReferenceEntry(label,ref))
+            }
             aliases.add(domain.name to label)
             animals[domain.id.removePrefix("farm_animal_")]?.let { aliases.add(it to label) }
         }
@@ -54,3 +62,4 @@ object SceneCatalog {
         return Index(SceneLexicon(aliases),refs.distinctBy { it.reference.id }.sortedBy { it.reference.id })
     }
 }
+

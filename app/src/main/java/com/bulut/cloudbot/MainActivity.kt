@@ -383,7 +383,10 @@ class MainActivity : Activity() {
                         entry.facts.forEach { fact -> details.add("${fact.field}: ${fact.value} ${fact.unit}") }
                         details.add("Kayıt kaynağı: ${entry.source}")
                         entry.facts.map { it.source }.distinct().filter { it != entry.source }.forEach { details.add("Ek bilgi kaynağı: $it") }
-                        ui.dialog(entry.name,details.joinToString("\n"),emptyList())
+                        val visualOptions=entry.recognitionReferences().mapIndexed { i,ref ->
+                            ("Tanıma görseli ${i+1}" + if (cloudApp.visualReferences.has(ref)) " • Yerel" else " • Eksik") to { showReference(ref) }
+                        }
+                        ui.dialog(entry.name,details.joinToString("\n"),visualOptions)
                     }
                 })
             }
@@ -539,6 +542,7 @@ class MainActivity : Activity() {
                 try { store.select(ref); render() }
                 catch (e: Exception) { reportActionFailure(ErrorCode.REFERENCE_FAILED,e) }
             })
+            if (ref.moduleId != "scene_domain") {
             options.add("Görev başlangıcı olarak seç" to {
                 try { com.bulut.cloudbot.automation.AutomationKnowledge(cloudApp).selectTrigger(ref); render() }
                 catch (e: Exception) { reportActionFailure(ErrorCode.DECISION_FAILED,e) }
@@ -552,6 +556,7 @@ class MainActivity : Activity() {
                     ui.dialog("Kural kaydedilemedi","Farklı bir başlangıç görseli seç; en fazla iki kural kaydedilebilir.",emptyList())
                 }
             })
+            }
             options.add("Görseli değiştir" to { pickReference(ref) })
             options.add("Görseli sil" to {
                 ui.dialog("Görseli sil","Yerel referans silinecek.",listOf("Sil" to {
@@ -662,11 +667,12 @@ class MainActivity : Activity() {
             ui.add(card,ui.text("Yeni sürüm: 0.1." + offer.build,CloudTextStyle.CAPTION))
             ui.add(card,ui.text("Tam APK: " + sizeLabel(offer.apk.size),CloudTextStyle.CAPTION))
             offer.delta?.let { ui.add(card,ui.text("Delta: " + sizeLabel(it.asset.size),CloudTextStyle.CAPTION)) }
+            offer.deltaUnavailable?.let { ui.add(card,ui.text("Delta yok: " + it.explanation,CloudTextStyle.CAPTION)) }
         }
         when (state.phase) {
             UpdatePhase.OFFER, UpdatePhase.FAILURE -> {
                 if (offer != null) {
-                    if (offer.delta != null && state.phase == UpdatePhase.OFFER)
+                    if (offer.delta != null)
                         ui.add(card,ui.button("Delta güncellemesini indir") { updater.download(false) })
                     ui.add(card,ui.button("Tam APK indir",CloudKind.SECONDARY) { updater.download(true) })
                 }
@@ -809,3 +815,4 @@ class MainActivity : Activity() {
         ui.dialog(code.id,code.description + if (saved) "" else " Hata kaydı da saklanamadı.",emptyList())
     }
 }
+

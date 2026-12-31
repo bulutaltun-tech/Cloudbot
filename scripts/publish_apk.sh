@@ -29,10 +29,11 @@ if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > ex
     echo "Existing release verified; no asset overwrite: $tag"
 else
     mkdir -p update-assets
-    # Build direct deltas from the three most recent earlier signed releases.
+    # Build direct deltas from the five most recent earlier signed releases.
     prior="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft |
         jq -r '.[] | select(.isDraft == false) | .tagName' |
-        grep -E '^v0\.1\.[0-9]+$' | sed 's/v0\.1\.//' | sort -nr | awk -v current="$GITHUB_RUN_NUMBER" '$1 < current' | head -n 3 || true)"
+        grep -E '^v0\.1\.[0-9]+$' | sed 's/v0\.1\.//' | sort -nr | awk -v current="$GITHUB_RUN_NUMBER" '$1 < current' | head -n 5 || true)"
+    newest_prior="$(printf '%s\n' "$prior" | head -n 1)"
     for build in $prior; do
         work="$(mktemp -d)"
         delta="update-assets/CloudBot-$build-$GITHUB_RUN_NUMBER.delta"
@@ -48,6 +49,11 @@ else
         else
             rm -f "$delta"
             echo "::warning::No usable delta from v0.1.$build; full APK available."
+            if [[ "$build" == "$newest_prior" ]]; then
+                echo "::error::Direct delta from the most recent signed release is required."
+                rm -rf "$work"
+                exit 1
+            fi
         fi
         rm -rf "$work"
     done
@@ -62,3 +68,4 @@ fi
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,url > published-release.json
 jq -e '.isDraft == false and any(.assets[]; .name == "CloudBot.apk" and .size > 0) and any(.assets[]; .name == "CloudBot-update.json" and .size > 0)' published-release.json >/dev/null
 jq -r '.url' published-release.json
+

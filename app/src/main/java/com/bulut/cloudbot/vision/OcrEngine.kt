@@ -1,6 +1,9 @@
 package com.bulut.cloudbot.vision
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.SystemClock
 import com.bulut.cloudbot.capture.CaptureFrame
 import com.bulut.cloudbot.diagnostics.ErrorCode
@@ -12,7 +15,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 data class OcrCandidate(val value: String,val bounds: Region,val screenX: Float,val screenY: Float)
 data class OcrResult(val candidates: List<OcrCandidate>,val elapsedMs: Long,val failure: VisionFailure? = null,
-                     val objects: List<SceneObject> = emptyList())
+                     val objects: List<SceneObject> = emptyList(),val counters: List<HudReading> = emptyList())
 
 /** Read-only bundled Latin OCR. No raw text or frame is written to storage/logs. */
 object OcrEngine {
@@ -30,7 +33,28 @@ object OcrEngine {
             callback(OcrResult(emptyList(),SystemClock.elapsedRealtime()-start,failure))
         }
         try {
-            val bitmap = source.copy(Bitmap.Config.ARGB_8888,false) ?: error("OCR image copy failed")
+            val hud = if (lexicon == null) hudRegions(source.width,source.height) else emptyMap()
+            // Independent disjoint crops with padding prevent nearby HUD badges from joining numbers.
+            val atlas = linkedMapOf<HudKind,Region>()
+            val bitmap = if (hud.isNotEmpty()) {
+                val scale = 2
+                val width = hud.values.maxOf { it.width } * scale+40
+                val height = hud.values.sumOf { it.height*scale+40 }
+                val canvasBitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+                owned=canvasBitmap
+                val canvas=Canvas(canvasBitmap)
+                canvas.drawColor(android.graphics.Color.BLACK)
+                val paint=Paint(Paint.FILTER_BITMAP_FLAG)
+                var y=20
+                for ((kind,r) in hud) {
+                    val dst=Region(width-20-r.width*scale,y,r.width*scale,r.height*scale)
+                    atlas[kind]=dst
+                    canvas.drawBitmap(source,Rect(r.x,r.y,r.x+r.width,r.y+r.height),
+                        Rect(dst.x,dst.y,dst.x+dst.width,dst.y+dst.height),paint)
+                    y+=dst.height+40
+                }
+                canvasBitmap
+            } else source.copy(Bitmap.Config.ARGB_8888,false) ?: error("OCR image copy failed")
             owned = bitmap
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             client = recognizer
@@ -46,7 +70,7 @@ object OcrEngine {
                         journal.record(ErrorCode.VISION_FAILED,IllegalStateException("Local OCR failed"))
                         OcrResult(emptyList(),SystemClock.elapsedRealtime()-start,VisionFailure.NATIVE_ERROR)
                     } else {
-                        val candidates = task.result.textBlocks.asSequence().flatMap { it.lines.asSequence() }
+                        val candidates = if (atlas.isNotEmpty()) emptyList() else task.result.textBlocks.asSequence().flatMap { it.lines.asSequence() }
                             .flatMap { line -> line.elements.asSequence() }.mapNotNull { element ->
                                 val value = numericOcrValue(element.text) ?: return@mapNotNull null
                                 val b = element.boundingBox ?: return@mapNotNull null
@@ -63,7 +87,18 @@ object OcrEngine {
                                 sceneObject(label.kind,label.id,label.name,Region(b.left,b.top,b.width(),b.height()),
                                     geometry,.80,ObjectEvidence.CATALOG_LABEL)
                             }.take(40).toList()
-                        OcrResult(candidates,SystemClock.elapsedRealtime()-start,objects=labels)
+                        val tokens = task.result.textBlocks.flatMap { it.lines }.flatMap { it.elements }.mapNotNull { element ->
+                            val b=element.boundingBox ?: return@mapNotNull null
+                            HudToken(element.text,Region(b.left,b.top,b.width(),b.height()))
+                        }
+                        val counters=if (atlas.isEmpty()) emptyList() else atlas.mapNotNull { (kind,roi) ->
+                            val reading=readHud(kind,roi,tokens) ?: return@mapNotNull null
+                            val original=hud.getValue(kind)
+                            val b=reading.bounds
+                            reading.copy(bounds=Region(original.x+(b.x-roi.x)/2, original.y+(b.y-roi.y)/2,
+                                (b.width+1)/2,(b.height+1)/2))
+                        }
+                        OcrResult(candidates,SystemClock.elapsedRealtime()-start,objects=labels,counters=counters)
                     }
                 } catch (e: Exception) {
                     journal.record(ErrorCode.VISION_FAILED,IllegalStateException("Local OCR result invalid"))
@@ -87,4 +122,5 @@ object OcrEngine {
         }
     }
 }
+
 

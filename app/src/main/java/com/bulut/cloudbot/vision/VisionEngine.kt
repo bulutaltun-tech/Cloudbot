@@ -165,7 +165,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                             val objects = fieldCandidates(hsv,geometry).toMutableList()
                             for ((label,referenceId,input) in inputs) {
                                 if (closed) break
-                                for (match in matchCandidates(input,gray,hsv)) {
+                                for (match in matchCandidates(input,gray,hsv,sceneScan=true)) {
                                     sceneObject(label.kind,label.id,label.name,match.bounds,geometry,
                                         minOf(match.shapeScore,match.hsvScore),ObjectEvidence.LOCAL_REFERENCE,
                                         match.scale,referenceId)?.let { objects.add(it) }
@@ -201,20 +201,26 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
 
     /** Scale-normalized soil-shape proposal. Cannot identify a crop or its readiness. */
     private fun fieldCandidates(hsv: Mat,geometry: CaptureGeometry): List<SceneObject> = Mats().use { mats ->
-        val factor = minOf(1.0,960.0/maxOf(hsv.cols(),hsv.rows()))
+        val factor = minOf(1.0,1440.0/maxOf(hsv.cols(),hsv.rows()))
         val w = (hsv.cols()*factor).roundToInt().coerceAtLeast(1)
         val h = (hsv.rows()*factor).roundToInt().coerceAtLeast(1)
         val small = mats.mat()
         Imgproc.resize(hsv,small,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_NEAREST)
         val mask = mats.mat()
+        val wheatMask = mats.mat()
         Core.inRange(small,Scalar(5.0,65.0,60.0),Scalar(28.0,255.0,245.0),mask)
+        // Bright golden vegetation is another hypothesis, never a crop identity.
+        Core.inRange(small,Scalar(18.0,145.0,155.0),Scalar(36.0,255.0,255.0),wheatMask)
         // Remove isolated single-pixel noise before allocating native contour objects.
         val kernel = mats.own(Imgproc.getStructuringElement(Imgproc.MORPH_RECT,Size(3.0,3.0)))
         Imgproc.morphologyEx(mask,mask,Imgproc.MORPH_OPEN,kernel)
+        fun proposals(channel: Mat): List<Region> {
         val hierarchy = mats.mat()
         val contours = mutableListOf<MatOfPoint>()
         try {
-            Imgproc.findContours(mask,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
+            val data=ByteArray(w*h)
+            channel.get(0,0,data)
+            Imgproc.findContours(channel,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
             val patches = contours.asSequence().mapNotNull { contour ->
                 // The OpenCV 5 Android binding has no boundingRect/contourArea here.
                 // Use the contour vertices: bounding box + shoelace polygon area.
@@ -235,16 +241,28 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                 }
                 val fill = kotlin.math.abs(twiceArea)*.5/(b.width.toDouble()*b.height)
                 if (ratio !in .9..2.8 || fill !in .36..0.85) return@mapNotNull null
+                Region(b.x,b.y,b.width,b.height)
+            }.take(384).toList()
+            val split=splitFieldMask(data,w,h,patches)
+            val combined=(repeatedFieldPatches(patches)+split).fold(mutableListOf<Region>()) { acc, b ->
+                if (acc.none { sameObject(it,b) }) acc.add(b)
+                acc
+            }
+            return combined.mapNotNull { b ->
                 val x = (b.x.toDouble()*geometry.imageWidth/w).roundToInt()
                 val y = (b.y.toDouble()*geometry.imageHeight/h).roundToInt()
                 val right = ((b.x+b.width).toDouble()*geometry.imageWidth/w).roundToInt()
                 val bottom = ((b.y+b.height).toDouble()*geometry.imageHeight/h).roundToInt()
                 Region(x,y,right-x,bottom-y).takeIf { it.inside(geometry.imageWidth,geometry.imageHeight) }
-            }.take(160).toList()
-            repeatedFieldPatches(patches).mapNotNull { bounds ->
-                sceneObject(ObjectKind.FIELD,null,"Tarla adayı",bounds,geometry,.55,ObjectEvidence.FIELD_PATTERN)
             }
         } finally { contours.forEach { it.release() } }
+        }
+        val soil=proposals(mask)
+        Imgproc.morphologyEx(wheatMask,wheatMask,Imgproc.MORPH_OPEN,kernel)
+        val planted=proposals(wheatMask)
+        (soil+planted).mapNotNull { bounds ->
+            sceneObject(ObjectKind.FIELD,null,"Tarla adayı",bounds,geometry,.55,ObjectEvidence.FIELD_PATTERN)
+        }.let(::mergeScene)
     }
 
     /** Diagnostic only: match a small sample taken from the same frame, not object recognition. */
@@ -336,7 +354,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
     }
 
     private fun matchCandidates(input: Input, screenGray: Mat, screenHsv: Mat,
-                                requireUnique: Boolean = false): List<VisionMatch> = Mats().use outer@{ mats ->
+                                requireUnique: Boolean = false,sceneScan: Boolean = false): List<VisionMatch> = Mats().use outer@{ mats ->
         val templateGray = mats.mat()
         val templateHsv = mats.mat()
         convert(input.template,templateGray,templateHsv)
@@ -365,7 +383,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                 val templateBytes = ByteArray(w*h*3)
                 scaledHsv.get(0,0,templateBytes)
                 // Inspect separated peaks; diagnostics allow more candidates than action scans.
-                for (candidate in 0 until (if (requireUnique) 3 else MAX_PEAKS_PER_SCALE)) {
+                for (candidate in 0 until (if (requireUnique) 3 else if (sceneScan) 32 else MAX_PEAKS_PER_SCALE)) {
                     if (closed) break
                     val peak = Core.minMaxLoc(scores)
                     if (!peak.maxVal.isFinite() || peak.maxVal < input.options.shapeThreshold) break
@@ -412,4 +430,5 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         executor.shutdown()
     }
 }
+
 
