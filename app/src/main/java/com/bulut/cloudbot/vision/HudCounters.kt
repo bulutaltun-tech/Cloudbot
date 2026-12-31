@@ -25,10 +25,19 @@ internal data class HudToken(val text: String,val bounds: Region)
 
 /** Combine only same-baseline thousands groups within one ROI; never join two arbitrary numbers. */
 internal fun readHud(kind: HudKind,roi: Region,tokens: List<HudToken>): HudReading? {
+    if (roi.width <= 0 || roi.height <= 0) return null
+    // Reject numeric tokens clipped by the crop rather than confirming a partial value.
+    val margin=(roi.height*.025).roundToInt().coerceAtLeast(1)
+    fun intersects(b: Region) = b.width > 0 && b.height > 0 &&
+        b.x < roi.x+roi.width && b.x+b.width > roi.x &&
+        b.y < roi.y+roi.height && b.y+b.height > roi.y
+    fun contained(b: Region) = b.x>=roi.x+margin && b.y>=roi.y+margin &&
+        b.x+b.width<=roi.x+roi.width-margin && b.y+b.height<=roi.y+roi.height-margin
+    if (tokens.any { t -> t.text.any { it in '0'..'9' } && intersects(t.bounds) &&
+            !contained(t.bounds) }) return null
     val inRegion=tokens.filter { t ->
         val b=t.bounds
-        b.width > 0 && b.height > 0 && b.x>=roi.x && b.y>=roi.y &&
-            b.x+b.width<=roi.x+roi.width && b.y+b.height<=roi.y+roi.height &&
+        b.width > 0 && b.height > 0 && contained(b) &&
             b.height >= roi.height*.26 && b.height <= roi.height
     }.sortedBy { it.bounds.x }
     if (inRegion.isEmpty() || inRegion.size > 5) return null

@@ -14,7 +14,8 @@ data class VisualRule(val trigger: String, val outcome: String, val priority: In
 data class ScreenState(val matches: Map<String, VisionMatch?>, val capturedAt: Long) {
     fun match(id: String): VisionMatch? = matches[id]?.takeIf {
         it.shapeScore in .94..1.0 && it.hsvScore in .95..1.0 &&
-            it.screenX.isFinite() && it.screenY.isFinite()
+            it.screenX.isFinite() && it.screenY.isFinite() && it.bounds.width > 0 && it.bounds.height > 0 &&
+            it.bounds.x >= 0 && it.bounds.y >= 0 && it.scale.isFinite() && it.scale > 0
     }
 }
 
@@ -38,6 +39,20 @@ class DecisionEngine(private val ranker: RuleRanker = RuleRanker { rule, confide
             if (score.isFinite()) rule to score else null
         }.sortedWith(compareByDescending<Pair<VisualRule,Double>> { it.second }.thenBy { it.first.id })
          .firstOrNull()?.first
+
+    /** A second distinct observation must place the same unique trigger at a stable
+     * location, with the outcome still absent, before any automated touch. */
+    fun stableTrigger(rule: VisualRule, before: ScreenState, after: ScreenState): VisionMatch? {
+        if (after.capturedAt <= before.capturedAt || !before.matches.containsKey(rule.outcome) ||
+            before.matches[rule.outcome] != null || !after.matches.containsKey(rule.outcome) ||
+            after.matches[rule.outcome] != null) return null
+        val a=before.match(rule.trigger) ?: return null
+        val b=after.match(rule.trigger) ?: return null
+        if (!com.bulut.cloudbot.vision.sameObject(a.bounds,b.bounds) ||
+            kotlin.math.abs(a.screenX-b.screenX) > minOf(a.bounds.width,b.bounds.width)*.15 ||
+            kotlin.math.abs(a.screenY-b.screenY) > minOf(a.bounds.height,b.bounds.height)*.15) return null
+        return b
+    }
 
     fun verified(rule: VisualRule, after: ScreenState): Boolean =
         after.matches.containsKey(rule.trigger) && after.matches[rule.trigger] == null &&

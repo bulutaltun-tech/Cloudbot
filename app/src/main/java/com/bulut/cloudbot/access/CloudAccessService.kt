@@ -24,6 +24,9 @@ import com.bulut.cloudbot.vision.VisionResult
 import com.bulut.cloudbot.vision.ReferenceCalibration
 import com.bulut.cloudbot.vision.OcrEngine
 import com.bulut.cloudbot.vision.OcrResult
+import com.bulut.cloudbot.vision.HudConsensus
+import com.bulut.cloudbot.vision.DebugSnapshot
+import com.bulut.cloudbot.vision.hudRegions
 import com.bulut.cloudbot.vision.SceneResult
 import com.bulut.cloudbot.vision.SceneVisionResult
 import com.bulut.cloudbot.vision.SceneTemplate
@@ -73,20 +76,20 @@ class CloudAccessService : AccessibilityService() {
             else instance.analyzeFrame(expectedPackage,template,null,result,calibration)
         }
         /** Manually requested local OCR; never generates an action. */
-        fun analyzeOcr(expectedPackage: String,result: (OcrResult) -> Unit) {
+        fun analyzeOcr(expectedPackage: String,debug: Boolean = false,result: (OcrResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
             val instance = service
             if (instance == null) result(OcrResult(emptyList(),0,VisionFailure.UNAVAILABLE))
-            else instance.analyzeOcrFrame(expectedPackage,result)
+            else instance.analyzeOcrFrame(expectedPackage,debug,result)
         }
         /** Read-only same-frame scene analysis, restricted to the supported game session. */
         fun analyzeScene(expectedPackage: String, templates: List<SceneTemplate>, available: Int,
-                         lexicon: SceneLexicon, result: (SceneResult) -> Unit) {
+                         lexicon: SceneLexicon, debug: Boolean = false, result: (SceneResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
             val instance = service
             if (instance == null || expectedPackage != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE)
                 result(SceneResult(emptyList(),0,0,available,VisionFailure.UNAVAILABLE,VisionFailure.UNAVAILABLE))
-            else instance.analyzeSceneFrame(expectedPackage,templates,available,lexicon,result)
+            else instance.analyzeSceneFrame(expectedPackage,templates,available,lexicon,debug,result)
         }
         fun probeVision(expectedPackage: String,result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -369,7 +372,7 @@ class CloudAccessService : AccessibilityService() {
     }
 
     private fun analyzeSceneFrame(pkg: String,templates: List<SceneTemplate>,available: Int,
-                                  lexicon: SceneLexicon,callback: (SceneResult) -> Unit) {
+                                  lexicon: SceneLexicon,debug: Boolean,callback: (SceneResult) -> Unit) {
         fun failed(reason: VisionFailure,elapsed: Long = 0L) =
             SceneResult(emptyList(),elapsed,0,available,reason,reason)
         if (analyzing) { callback(failed(VisionFailure.BUSY)); return }
@@ -388,12 +391,14 @@ class CloudAccessService : AccessibilityService() {
                 }))
             } else {
                 val start = SystemClock.elapsedRealtime()
+                val frozen = if (debug) DebugSnapshot.copy(frame) else null
                 var visual: SceneVisionResult? = null
                 var ocr: OcrResult? = null
                 var delivered = false
                 val timeout = Runnable {
                     if (!delivered) {
                         delivered = true
+                        frozen?.release()
                         // Keep the gate until both workers finish; no unsafe parallel retry.
                         callback(failed(VisionFailure.UNAVAILABLE,15000L))
                     }
@@ -410,9 +415,14 @@ class CloudAccessService : AccessibilityService() {
                             journal.record(ErrorCode.VISION_FAILED,e); false
                         })
                     val elapsed = SystemClock.elapsedRealtime()-start
-                    callback(if (valid) SceneResult(mergeScene(a.objects+b.objects),elapsed,
-                        if (a.failure == null) templates.size else 0,available,a.failure,b.failure)
-                        else failed(VisionFailure.STALE,elapsed))
+                    if (valid) {
+                        val objects = mergeScene(a.objects+b.objects)
+                        callback(SceneResult(objects,elapsed,if (a.failure == null) templates.size else 0,
+                            available,a.failure,b.failure,frozen?.copy(objects=objects)))
+                    } else {
+                        frozen?.release()
+                        callback(failed(VisionFailure.STALE,elapsed))
+                    }
                 }
                 main.postDelayed(timeout,15000L)
                 // Both calls snapshot pixels before returning; the borrowed frame never escapes.
@@ -422,41 +432,93 @@ class CloudAccessService : AccessibilityService() {
         }
     }
 
-    private fun analyzeOcrFrame(pkg: String,callback: (OcrResult) -> Unit) {
+    private fun analyzeOcrFrame(pkg: String,debug: Boolean,callback: (OcrResult) -> Unit) {
         if (analyzing) { callback(OcrResult(emptyList(),0,VisionFailure.BUSY)); return }
+        if (pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) {
+            callback(OcrResult(emptyList(),0,VisionFailure.INVALID_INPUT)); return
+        }
         val token = epoch
+        val start = SystemClock.elapsedRealtime()
+        val consensus = HudConsensus()
+        var initial: WindowSnapshot? = null
+        var initialGeometry: CaptureGeometry? = null
+        var frozen: DebugSnapshot? = null
+        var lastRaw = emptyList<com.bulut.cloudbot.vision.HudReading>()
+        var delivered = false
+        var inFlight = false
         analyzing = true
-        requestCapture(pkg) { frame, _ ->
-            val initial = if (frame != null) try { snapshot(pkg) } catch (e: Exception) {
-                journal.record(ErrorCode.VISION_FAILED,e); null
-            } else null
-            if (frame == null || initial == null) {
-                analyzing = false
-                callback(OcrResult(emptyList(),0,VisionFailure.CAPTURE_FAILED))
-            } else {
-                var delivered = false
-                val timeout = Runnable {
-                    if (!delivered) {
-                        delivered = true
-                        // Keep the analysis gate held until ML Kit completes/relinquishes its bitmap.
-                        callback(OcrResult(emptyList(),15000,VisionFailure.UNAVAILABLE))
-                    }
-                }
-                main.postDelayed(timeout,15000)
-                OcrEngine.recognize(frame,journal) { result ->
-                    analyzing = false
+        fun valid(): Boolean = token == epoch && service === this && !paused && target == pkg &&
+            (try { initial == null || snapshot(pkg) == initial } catch (e: Exception) {
+                journal.record(ErrorCode.VISION_FAILED,e); false
+            })
+        fun finish(failure: VisionFailure?) {
+            if (delivered) return
+            delivered = true
+            // Never release the analysis gate while a pending ML Kit task owns its bitmap.
+            if (!inFlight) analyzing = false
+            val confirmed = if (failure == null) consensus.confirmed() else emptyList()
+            val image = if (failure == null) frozen?.let { snapshot -> snapshot.copy(
+                rois=hudRegions(snapshot.sourceWidth,snapshot.sourceHeight),
+                rawCounters=lastRaw,confirmedCounters=confirmed) } else null
+            if (image == null) frozen?.release()
+            frozen = null
+            callback(OcrResult(emptyList(),SystemClock.elapsedRealtime()-start,failure,
+                counters=confirmed,sampledFrames=consensus.count,debug=image))
+        }
+        val timeout = Runnable { finish(VisionFailure.UNAVAILABLE) }
+        main.postDelayed(timeout,20000L)
+        fun next() {
+            if (delivered) return
+            if (!valid()) { main.removeCallbacks(timeout); finish(VisionFailure.STALE); return }
+            inFlight = true
+            requestCapture(pkg) { frame, reason ->
+                if (delivered) { inFlight = false; analyzing = false; return@requestCapture }
+                if (frame == null || !valid()) {
+                    inFlight = false
                     main.removeCallbacks(timeout)
-                    if (!delivered) {
-                        delivered = true
-                        val valid = token == epoch && service === this && !paused && target == pkg &&
-                            (try { snapshot(pkg) == initial } catch (e: Exception) {
-                                journal.record(ErrorCode.VISION_FAILED,e); false
-                            })
-                        callback(if (valid) result else OcrResult(emptyList(),result.elapsedMs,VisionFailure.STALE))
+                    finish(if (!valid() || reason == CaptureFailure.STALE || reason == CaptureFailure.SESSION)
+                        VisionFailure.STALE else VisionFailure.CAPTURE_FAILED)
+                    return@requestCapture
+                }
+                if (initial == null) {
+                    initial = try { snapshot(pkg) } catch (e: Exception) {
+                        journal.record(ErrorCode.VISION_FAILED,e); null
+                    }
+                    initialGeometry = frame.geometry
+                }
+                if (initial == null || initialGeometry != frame.geometry ||
+                    hudRegions(frame.geometry.imageWidth,frame.geometry.imageHeight).isEmpty()) {
+                    inFlight = false
+                    main.removeCallbacks(timeout)
+                    finish(VisionFailure.INVALID_INPUT)
+                    return@requestCapture
+                }
+                val timestamp = frame.timestamp
+                if (debug) {
+                    frozen?.release()
+                    frozen = DebugSnapshot.copy(frame)
+                }
+                OcrEngine.recognize(frame,journal) { result ->
+                    inFlight = false
+                    if (delivered) { analyzing = false; return@recognize }
+                    if (!valid() || result.failure != null || !consensus.add(timestamp,result.counters)) {
+                        main.removeCallbacks(timeout)
+                        finish(if (!valid()) VisionFailure.STALE else result.failure ?: VisionFailure.INVALID_INPUT)
+                        return@recognize
+                    }
+                    lastRaw = result.counters
+                    if (consensus.count == 3) {
+                        main.removeCallbacks(timeout)
+                        finish(null)
+                    } else {
+                        // Screenshot requests must be at least 500 ms apart. Each OCR vote
+                        // comes from a separate new screenshot of the same window.
+                        main.postDelayed({ next() },650L)
                     }
                 }
             }
         }
+        next()
     }
 
     private fun requestCapture(pkg: String, callback: (CaptureFrame?, CaptureFailure?) -> Unit) {

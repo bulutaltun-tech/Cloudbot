@@ -27,6 +27,12 @@ class HudAndFieldTest {
         assertEquals(1234567L,readHud(HudKind.GOLD,roi,listOf(t("1.234.567",145,10)))?.value)
         assertTrue(hudRegions(500,1000).isEmpty())
     }
+    @Test fun clippedDigitsAreNeverConfirmedAsPartialNumbers() {
+        val roi=Region(0,0,180,40)
+        assertNull(readHud(HudKind.GOLD,roi,listOf(HudToken("227",Region(150,10,30,20)))))
+        assertNull(readHud(HudKind.GOLD,roi,listOf(HudToken("3",Region(-3,10,8,20)),
+            HudToken("227",Region(145,10,30,20)))))
+    }
     @Test fun hundredAdjacentDiamondCellsRemainSeparate() {
         val w=420; val h=280; val tw=32; val th=20
         val mask=ByteArray(w*h)

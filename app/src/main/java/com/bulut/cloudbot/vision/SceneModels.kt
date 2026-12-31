@@ -7,6 +7,7 @@ import kotlin.math.abs
 
 enum class ObjectKind { FIELD, CROP, PRODUCT, MACHINE, ANIMAL }
 enum class ObjectEvidence { FIELD_PATTERN, CATALOG_LABEL, LOCAL_REFERENCE }
+enum class FieldState(val title: String) { EMPTY("Boş aday"), PLANTED("Ekili aday"), RIPE("Olgun aday"), UNKNOWN("Durum bilinmiyor") }
 
 /** A location is in screenshot pixels; display center is not an approved tap target.
  * Confidence is an evidence score, never a calibrated probability.
@@ -15,7 +16,7 @@ data class SceneObject(
     val kind: ObjectKind, val id: String?, val label: String,
     val bounds: Region, val screenX: Float, val screenY: Float,
     val confidence: Double, val evidence: ObjectEvidence, val scale: Double? = null,
-    val referenceId: String? = null
+    val referenceId: String? = null, val fieldState: FieldState? = null
 )
 
 data class SceneLabel(val kind: ObjectKind,val id: String,val name: String)
@@ -79,7 +80,8 @@ internal fun repeatedFieldPatches(input: List<Region>): List<Region> {
  * Label bounds refer to text, so they never suppress physical-image results.
  */
 internal fun mergeScene(objects: List<SceneObject>): List<SceneObject> {
-    val valid=objects.filter { it.confidence.isFinite() && it.confidence in 0.0..1.0 }
+    val valid=objects.filter { it.confidence.isFinite() && it.confidence in 0.0..1.0 &&
+        (it.evidence != ObjectEvidence.LOCAL_REFERENCE || it.confidence >= .94) }
     val local=valid.filter { it.evidence==ObjectEvidence.LOCAL_REFERENCE }
     val conflicts=local.filter { a -> local.any { b ->
         (a.kind != b.kind || a.id != b.id) && sameObject(a.bounds,b.bounds)
@@ -97,5 +99,6 @@ data class SceneVisionResult(val objects: List<SceneObject>,val elapsedMs: Long,
                              val failure: VisionFailure? = null)
 data class SceneResult(val objects: List<SceneObject>,val elapsedMs: Long,
                        val scannedReferences: Int,val availableReferences: Int,
-                       val visualFailure: VisionFailure? = null,val ocrFailure: VisionFailure? = null)
+                       val visualFailure: VisionFailure? = null,val ocrFailure: VisionFailure? = null,
+                       val debug: DebugSnapshot? = null)
 

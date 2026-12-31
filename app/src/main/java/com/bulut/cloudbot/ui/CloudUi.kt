@@ -107,6 +107,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    recognitionStatus: String?, recognize: () -> Unit,
                    ocrStatus: String?, ocr: () -> Unit,
                    sceneStatus: String?, scene: () -> Unit,
+                   debugEnabled: Boolean, debugToggle: () -> Unit,
                    taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit): View {
         val panel = card()
         val header = row()
@@ -136,6 +137,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (visionStatus != null) add(panel,text(visionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("Seçili görseli karşılaştır",CloudKind.SECONDARY,visionEnabled,recognize),CloudTokens.smallSpacing)
         if (recognitionStatus != null) add(panel,text(recognitionStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control(if (debugEnabled) "Görsel hata ayıklama: Açık" else "Görsel hata ayıklama: Kapalı",
+            CloudKind.SECONDARY,visionEnabled,debugToggle),CloudTokens.smallSpacing)
         add(panel,control("OCR sayaç testi",CloudKind.SECONDARY,visionEnabled,ocr),CloudTokens.smallSpacing)
         if (ocrStatus != null) add(panel,text(ocrStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("Nesneleri tara",CloudKind.SECONDARY,visionEnabled,scene),CloudTokens.smallSpacing)
@@ -148,6 +151,78 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         add(panel,button("Paneli kapat",CloudKind.SECONDARY,CloudSize.SMALL,close),0)
         return ScrollView(ctx).apply { addView(panel); isFillViewport = true }
     }
+    /** Inspect a frozen capture, never draw on the mutable live game scene. */
+    fun visionPreview(snapshot: com.bulut.cloudbot.vision.DebugSnapshot, close: () -> Unit): View {
+        val root = column().apply { setBackgroundColor(palette.background) }
+        val header = row()
+        header.addView(text("Görsel hata ayıklama • Dondurulmuş kare",CloudTextStyle.CAPTION),
+            LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(button("Kapat",CloudKind.SECONDARY,CloudSize.SMALL,close))
+        root.addView(header)
+        val canvasView = object : View(ctx) {
+            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (snapshot.bitmap.isRecycled || width <= 0 || height <= 0) return
+                val factor = minOf(width.toFloat()/snapshot.sourceWidth,height.toFloat()/snapshot.sourceHeight)
+                val left = (width-snapshot.sourceWidth*factor)/2f
+                val top = (height-snapshot.sourceHeight*factor)/2f
+                val picture = android.graphics.RectF(left,top,left+snapshot.sourceWidth*factor,top+snapshot.sourceHeight*factor)
+                paint.style=android.graphics.Paint.Style.FILL
+                paint.color=palette.text
+                canvas.drawBitmap(snapshot.bitmap,null,picture,paint)
+                paint.textSize=dp(11).toFloat()
+                paint.typeface=Typeface.DEFAULT_BOLD
+                fun mark(r: com.bulut.cloudbot.vision.Region, label: String, color: Int) {
+                    val x=left+r.x*factor
+                    val y=top+r.y*factor
+                    val right=x+r.width*factor
+                    val bottom=y+r.height*factor
+                    paint.color=color
+                    paint.style=android.graphics.Paint.Style.STROKE
+                    paint.strokeWidth=dp(1).coerceAtLeast(1).toFloat()
+                    canvas.drawRect(x,y,right,bottom,paint)
+                    paint.style=android.graphics.Paint.Style.FILL
+                    if (label.isEmpty()) return
+                    val maxTextWidth=picture.width()-dp(4)
+                    val clipped=label.take(paint.breakText(label,true,maxTextWidth.coerceAtLeast(0f),null))
+                    val labelW=paint.measureText(clipped)+dp(4)
+                    val textX=x.coerceIn(picture.left,(picture.right-labelW).coerceAtLeast(picture.left))
+                    val baseline=(y-2f).coerceIn(picture.top+paint.textSize,(picture.bottom-2f).coerceAtLeast(picture.top+paint.textSize))
+                    paint.color=palette.background
+                    canvas.drawRect(textX,baseline-paint.textSize,textX+labelW,baseline+2f,paint)
+                    paint.color=color
+                    canvas.drawText(clipped,textX+2f,baseline,paint)
+                }
+                snapshot.objects.forEach { obj ->
+                    val evidence=when(obj.evidence) {
+                        com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> "şekil"
+                        com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> "OCR etiketi"
+                        com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> "referans"
+                    }
+                    val color=when(obj.evidence) {
+                        com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> palette.primary
+                        com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> palette.muted
+                        com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> palette.text
+                    }
+                    mark(obj.bounds,"${obj.label} • ${(obj.confidence*100).toInt()}/100 • $evidence",color)
+                }
+                snapshot.rois.forEach { (kind,r) ->
+                    val raw=snapshot.rawCounters.firstOrNull { it.kind==kind }
+                    val confirmed=snapshot.confirmedCounters.firstOrNull { it.kind==kind }
+                    mark(r,kind.title+" • "+(raw?.value?.toString() ?: "?")+
+                        (if (confirmed != null) " • doğrulandı: "+confirmed.value else " • okunamadı/doğrulanmadı"),
+                        if (confirmed != null) palette.primary else palette.muted)
+                    raw?.let { mark(it.bounds,"",palette.text) }
+                }
+            }
+        }
+        canvasView.contentDescription="Dondurulmuş oyun karesi üzerindeki nesne ve OCR okuma kutuları"
+        root.addView(canvasView,LinearLayout.LayoutParams(-1,0,1f))
+        if (snapshot.objects.isNotEmpty()) add(root,text("Kutular adaydır; renk, şekil veya OCR etiketi kesin kimlik değildir.",CloudTextStyle.CAPTION),0)
+        return root
+    }
+
     data class Shell(val root: LinearLayout, val body: LinearLayout)
     fun shell(isSettings: Boolean, home: () -> Unit, settings: () -> Unit): Shell {
         val root = column().apply { setBackgroundColor(palette.background) }

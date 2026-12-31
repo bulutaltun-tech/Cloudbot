@@ -120,10 +120,29 @@ class AutomationRunner(
                 app.errors.record(ErrorCode.DECISION_FAILED,e); stop("Karar verilemedi."); return@before
             }
             if (rule == null) { stop("Güvenli bir sonraki adım bulunamadı."); return@before }
-            val match = screen.match(rule.trigger) ?: return@before stop("Nesne doğrulanamadı.")
+            main.postDelayed({
+                if (live(token)) scan(token, confirmed@{ second ->
+                    val match=decision.stableTrigger(rule,screen,second)
+                    if (match == null || !RecoveryPolicy.fresh(SystemClock.elapsedRealtime(),second.capturedAt)) {
+                        stop("İkinci karede hedef doğrulanmadı; dokunulmadı.")
+                        return@confirmed
+                    }
+                    try {
+                        if (knowledge.rules() != rules) { stop("Kurallar değişti; görev durdu."); return@confirmed }
+                    } catch (e: Exception) {
+                        app.errors.record(ErrorCode.DECISION_FAILED,e)
+                        stop("Kurallar doğrulanamadı; görev durdu."); return@confirmed
+                    }
+                    execute(token,rule,second,match)
+                })
+            },650L)
+        })
+    }
+
+    private fun execute(token: Long,rule: VisualRule,screen: ScreenState,match: com.bulut.cloudbot.vision.VisionMatch) {
             if (!live(token) || !RecoveryPolicy.fresh(SystemClock.elapsedRealtime(),screen.capturedAt) ||
                 !canTap(match.screenX,match.screenY)) {
-                stop("Dokunma hedefi güvenli değil; görev durdu."); return@before
+                stop("Dokunma hedefi güvenli değil; görev durdu."); return
             }
             actions++
             var answered = false
@@ -155,6 +174,5 @@ class AutomationRunner(
                 answered = true; main.removeCallbacks(timeout)
                 knowledge.record(rule.id,false); stop("Dokunma reddedildi; tekrar edilmedi.")
             }
-        })
     }
 }

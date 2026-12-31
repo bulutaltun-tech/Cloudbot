@@ -21,6 +21,14 @@ class DecisionEngineTest {
         assertNull(choose(ScreenState(mapOf(a to match.copy(hsvScore=.5),b to null),1000)))
         assertNull(choose(ScreenState(mapOf(a to null,b to null),1000)))
     }
+    @Test fun automatedTargetMustRemainStableOnAnotherFrame() {
+        val before=ScreenState(mapOf(a to match,b to null),1000)
+        assertEquals(match,engine.stableTrigger(rule,before,before.copy(capturedAt=1800)))
+        assertNull(engine.stableTrigger(rule,before,before))
+        assertNull(engine.stableTrigger(rule,before,ScreenState(mapOf(a to match,b to match),1800)))
+        assertNull(engine.stableTrigger(rule,before,ScreenState(mapOf(a to match.copy(screenX=55f),b to null),1800)))
+        assertNull(engine.stableTrigger(rule,before,ScreenState(mapOf(a to match.copy(shapeScore=.93),b to null),1800)))
+    }
     @Test fun verificationRequiresBothTransitionConditions() {
         assertTrue(engine.verified(rule,ScreenState(mapOf(a to null,b to match),1200)))
         assertFalse(engine.verified(rule,ScreenState(mapOf(a to match,b to match),1200)))

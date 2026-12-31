@@ -26,6 +26,8 @@ import android.view.WindowManager
 import com.bulut.cloudbot.access.CloudAccessService
 import com.bulut.cloudbot.capture.CaptureFailure
 import com.bulut.cloudbot.vision.VisionFailure
+import com.bulut.cloudbot.vision.DebugSnapshot
+import com.bulut.cloudbot.vision.HudKind
 import com.bulut.cloudbot.vision.RecognitionStatus
 import com.bulut.cloudbot.vision.observe
 import android.os.Handler
@@ -95,6 +97,8 @@ class OverlayService : Service() {
     private var ocrStatus: String? = null
     private var sceneStatus: String? = null
     private var sceneOffset = 0
+    private var debugEnabled = false
+    private var debugSnapshot: DebugSnapshot? = null
     private var recognitionGeneration = 0L
     private val main = Handler(Looper.getMainLooper())
 
@@ -227,6 +231,7 @@ class OverlayService : Service() {
             visionStatus, { testVision() }, recognitionStatus, { testReference() },
             ocrStatus, { testOcr() },
             sceneStatus, { testScene() },
+            debugEnabled, { debugEnabled = !debugEnabled; safelyShow(true) },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
             taskRunner.running,taskStatus,{ toggleTask() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
@@ -408,19 +413,42 @@ class OverlayService : Service() {
         }
         testingVision = true
         val token = ++recognitionGeneration
-        ocrStatus = "Yerel OCR çalışıyor…"
+        ocrStatus = "3 ayrı karede yerel OCR doğrulanıyor…"
         safelyShow(true)
         if (closing) { testingVision = false; return }
-        CloudAccessService.analyzeOcr(pkg) { result ->
+        CloudAccessService.analyzeOcr(pkg,debugEnabled) { result ->
             testingVision = false
             if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
-                ocrStatus = if (result.failure != null) "OCR yapılamadı: " + result.failure.name
-                else "OCR • ${result.elapsedMs} ms\n" +
-                    com.bulut.cloudbot.vision.HudKind.values().joinToString(" • ") { kind ->
-                        val value=result.counters.firstOrNull { it.kind==kind }?.value
-                        kind.title+" "+(value?.let { String.format(java.util.Locale("tr","TR"),"%,d",it) } ?: "?")
+                val now=System.currentTimeMillis()
+                val edit=preferences.edit()
+                result.counters.forEach { reading ->
+                    edit.putLong("hud_value_"+reading.kind.name,reading.value)
+                    edit.putLong("hud_time_"+reading.kind.name,now)
+                }
+                edit.apply()
+                ocrStatus = buildString {
+                    append("OCR • ${result.sampledFrames}/3 kare • ${result.elapsedMs} ms")
+                    result.failure?.let { append(" • "+it.name) }
+                    HudKind.entries.forEach { kind ->
+                        val current=result.counters.firstOrNull { it.kind==kind }?.value
+                        append("\n"+kind.title+": ")
+                        fun fmt(value: Long) = String.format(java.util.Locale("tr","TR"),"%,d",value)
+                        if (current != null) append(fmt(current)+" (doğrulandı)")
+                        else {
+                            append("Okunamadı / doğrulanmadı")
+                            val previous=preferences.getLong("hud_value_"+kind.name,-1L)
+                            val at=preferences.getLong("hud_time_"+kind.name,0L)
+                            if (previous >= 0 && at > 0) append(" • Son: "+fmt(previous)+" ("+
+                                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                                    java.text.DateFormat.SHORT).format(java.util.Date(at))+")")
+                        }
                     }
+                }
+                if (result.debug != null && expanded && attached != null) {
+                    showDebug(result.debug); return@analyzeOcr
+                }
             }
+            result.debug?.release()
             if (!closing && expanded && attached != null) safelyShow(true)
         }
     }
@@ -462,7 +490,7 @@ class OverlayService : Service() {
                     if (token == recognitionGeneration && !closing) sceneStatus = "Nesne taraması hazırlanamadı."
                     if (!closing && expanded && attached != null) safelyShow(true)
                 } else {
-                    CloudAccessService.analyzeScene(pkg,templates,ready.references.size,ready.lexicon) { result ->
+                    CloudAccessService.analyzeScene(pkg,templates,ready.references.size,ready.lexicon,debugEnabled) { result ->
                         templates.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
                         testingVision = false
                         if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
@@ -470,7 +498,8 @@ class OverlayService : Service() {
                                 sceneOffset = ((offset.toLong()+result.scannedReferences)%ready.references.size).toInt()
                             val errors = listOfNotNull(result.visualFailure?.let { "OpenCV: "+it.name },
                                 result.ocrFailure?.let { "OCR: "+it.name })
-                            val kinds = result.objects.groupingBy { it.kind }.eachCount()
+                            val kinds = result.objects.filter { it.evidence != com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL }
+                                .groupingBy { it.kind }.eachCount()
                             val summary = com.bulut.cloudbot.vision.ObjectKind.values().joinToString(" • ") {
                                 val name = when (it) {
                                     com.bulut.cloudbot.vision.ObjectKind.FIELD -> "Tarla"
@@ -483,6 +512,7 @@ class OverlayService : Service() {
                             }
                             sceneStatus = buildString {
                                 append("Adaylar • ${result.elapsedMs} ms\n$summary")
+                                append("\nOCR etiketleri (nesne sayılmaz): "+result.objects.count { it.evidence == com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL })
                                 append("\nGörsel referans: ${result.scannedReferences}/${result.availableReferences}")
                                 if (result.availableReferences == 0) append(" (kayıtlı görsel yok)")
                                 if (errors.isNotEmpty()) append("\n"+errors.joinToString(" / "))
@@ -498,11 +528,37 @@ class OverlayService : Service() {
                                 }
                                 append("\nGözlem amaçlı; dokunma yapılmaz.")
                             }
+                            if (result.debug != null && expanded && attached != null) {
+                                showDebug(result.debug); return@analyzeScene
+                            }
                         }
+                        result.debug?.release()
                         if (!closing && expanded && attached != null) safelyShow(true)
                     }
                 }
             }
+        }
+    }
+
+    private fun showDebug(snapshot: DebugSnapshot) {
+        if (closing || taskRunner.running) { snapshot.release(); return }
+        try {
+            detach()
+            debugSnapshot=snapshot
+            val bounds=usableBounds()
+            val lp=layout(true).apply {
+                width=bounds.width(); height=bounds.height()
+                x=bounds.left; y=bounds.top
+            }
+            val view=ui.visionPreview(snapshot) { safelyShow(true) }
+            windowManager.addView(view,lp)
+            attached=view
+            params=lp
+            panelReady=true
+        } catch (e: Exception) {
+            snapshot.release()
+            debugSnapshot=null
+            fail(ErrorCode.OVERLAY_FAILED,e)
         }
     }
 
@@ -561,10 +617,12 @@ class OverlayService : Service() {
 
     private fun detach() {
         panelReady = false
-        val old = attached ?: return
-        windowManager.removeViewImmediate(old)
+        val old = attached
+        if (old != null) windowManager.removeViewImmediate(old)
         attached = null
         params = null
+        debugSnapshot?.release()
+        debugSnapshot=null
     }
 
     private fun fail(code: ErrorCode, e: Exception) {

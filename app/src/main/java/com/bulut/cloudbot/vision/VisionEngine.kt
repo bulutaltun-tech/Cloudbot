@@ -145,7 +145,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
             // Do not retain borrowed Bitmaps, including through the executor closure.
             val inputs = templates.map { template ->
                 val bitmap = template.bitmap
-                val options = MatchOptions(region,.92,.94,
+                val options = MatchOptions(region,.94,.96,
                     sceneScales(template.calibration,region.width,region.height))
                 Triple(template.label,template.reference.id,
                     Input(search,copy(bitmap,Region(0,0,bitmap.width,bitmap.height)),options,geometry))
@@ -199,69 +199,97 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         }
     }
 
-    /** Scale-normalized soil-shape proposal. Cannot identify a crop or its readiness. */
+    /** Soil/golden/green evidence is diagnostic. Recover seeds from touching components
+     * only when actual erosion separates them, then split by the observed diamond lattice.
+     * Never fill a green background with invented fields. */
     private fun fieldCandidates(hsv: Mat,geometry: CaptureGeometry): List<SceneObject> = Mats().use { mats ->
         val factor = minOf(1.0,1440.0/maxOf(hsv.cols(),hsv.rows()))
         val w = (hsv.cols()*factor).roundToInt().coerceAtLeast(1)
         val h = (hsv.rows()*factor).roundToInt().coerceAtLeast(1)
         val small = mats.mat()
         Imgproc.resize(hsv,small,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_NEAREST)
-        val mask = mats.mat()
-        val wheatMask = mats.mat()
-        Core.inRange(small,Scalar(5.0,65.0,60.0),Scalar(28.0,255.0,245.0),mask)
-        // Bright golden vegetation is another hypothesis, never a crop identity.
-        Core.inRange(small,Scalar(18.0,145.0,155.0),Scalar(36.0,255.0,255.0),wheatMask)
-        // Remove isolated single-pixel noise before allocating native contour objects.
+        val soil = mats.mat()
+        val gold = mats.mat()
+        val green = mats.mat()
+        Core.inRange(small,Scalar(5.0,65.0,60.0),Scalar(26.0,255.0,245.0),soil)
+        Core.inRange(small,Scalar(22.0,145.0,155.0),Scalar(36.0,255.0,255.0),gold)
+        Core.inRange(small,Scalar(37.0,75.0,60.0),Scalar(90.0,255.0,255.0),green)
+        // Keep overlapping hue ranges from counting the same pixel twice.
+        val notGold=mats.mat()
+        Core.bitwise_not(gold,notGold)
+        Core.bitwise_and(soil,notGold,soil)
         val kernel = mats.own(Imgproc.getStructuringElement(Imgproc.MORPH_RECT,Size(3.0,3.0)))
-        Imgproc.morphologyEx(mask,mask,Imgproc.MORPH_OPEN,kernel)
-        fun proposals(channel: Mat): List<Region> {
-        val hierarchy = mats.mat()
-        val contours = mutableListOf<MatOfPoint>()
-        try {
-            val data=ByteArray(w*h)
-            channel.get(0,0,data)
-            Imgproc.findContours(channel,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
-            val patches = contours.asSequence().mapNotNull { contour ->
-                // The OpenCV 5 Android binding has no boundingRect/contourArea here.
-                // Use the contour vertices: bounding box + shoelace polygon area.
-                val points = contour.toArray()
-                if (points.size < 3) return@mapNotNull null
-                val left = points.minOf { it.x }.toInt()
-                val top = points.minOf { it.y }.toInt()
-                val rightEdge = points.maxOf { it.x }.toInt()
-                val bottomEdge = points.maxOf { it.y }.toInt()
-                val b = Rect(left,top,rightEdge-left+1,bottomEdge-top+1)
-                if (b.width < 10 || b.height < 8 || b.width > w*.20 || b.height > h*.28) return@mapNotNull null
-                val ratio = b.width.toDouble()/b.height
-                var twiceArea = 0.0
-                for (i in points.indices) {
-                    val a = points[i]
-                    val next = points[(i+1)%points.size]
-                    twiceArea += a.x*next.y-next.x*a.y
-                }
-                val fill = kotlin.math.abs(twiceArea)*.5/(b.width.toDouble()*b.height)
-                if (ratio !in .9..2.8 || fill !in .36..0.85) return@mapNotNull null
-                Region(b.x,b.y,b.width,b.height)
-            }.take(384).toList()
-            val split=splitFieldMask(data,w,h,patches)
-            val combined=(repeatedFieldPatches(patches)+split).fold(mutableListOf<Region>()) { acc, b ->
-                if (acc.none { sameObject(it,b) }) acc.add(b)
-                acc
-            }
-            return combined.mapNotNull { b ->
-                val x = (b.x.toDouble()*geometry.imageWidth/w).roundToInt()
-                val y = (b.y.toDouble()*geometry.imageHeight/h).roundToInt()
-                val right = ((b.x+b.width).toDouble()*geometry.imageWidth/w).roundToInt()
-                val bottom = ((b.y+b.height).toDouble()*geometry.imageHeight/h).roundToInt()
-                Region(x,y,right-x,bottom-y).takeIf { it.inside(geometry.imageWidth,geometry.imageHeight) }
-            }
-        } finally { contours.forEach { it.release() } }
+        for (channel in listOf(soil,gold,green)) Imgproc.morphologyEx(channel,channel,Imgproc.MORPH_OPEN,kernel)
+        val combined=mats.mat()
+        Core.bitwise_or(soil,gold,combined)
+        fun bytes(channel: Mat): ByteArray = ByteArray(w*h).also { channel.get(0,0,it) }
+        val soilBytes=bytes(soil)
+        val goldBytes=bytes(gold)
+        val greenBytes=bytes(green)
+        val combinedBytes=bytes(combined)
+
+        fun proposals(channel: Mat,expansion: Int,original: ByteArray): List<Region> = Mats().use { tmp ->
+            val hierarchy = tmp.mat()
+            val contours = mutableListOf<MatOfPoint>()
+            try {
+                val input = tmp.mat()
+                channel.copyTo(input)
+                Imgproc.findContours(input,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
+                contours.asSequence().mapNotNull { contour ->
+                    val points = contour.toArray()
+                    if (points.size < 3) return@mapNotNull null
+                    val left = points.minOf { it.x }.toInt()
+                    val top = points.minOf { it.y }.toInt()
+                    val right = points.maxOf { it.x }.toInt()
+                    val bottom = points.maxOf { it.y }.toInt()
+                    val bw=right-left+1; val bh=bottom-top+1
+                    val b=Region(left-expansion,top-expansion,bw+2*expansion,bh+2*expansion)
+                    if (!b.inside(w,h) || bw < 6 || bh < 4 || b.width < 10 || b.height < 8 ||
+                        b.width > w*.16 || b.height > h*.22) return@mapNotNull null
+                    val ratio=b.width.toDouble()/b.height
+                    var twiceArea=0.0
+                    for (i in points.indices) {
+                        val a=points[i]; val next=points[(i+1)%points.size]
+                        twiceArea+=a.x*next.y-next.x*a.y
+                    }
+                    val fill=kotlin.math.abs(twiceArea)*.5/(bw.toDouble()*bh)
+                    if (ratio !in .95..2.8 || fill !in .36..0.78 ||
+                        diamondCoverage(original,w,h,b)<.75) return@mapNotNull null
+                    b
+                }.take(384).toList()
+            } finally { contours.forEach { it.release() } }
         }
-        val soil=proposals(mask)
-        Imgproc.morphologyEx(wheatMask,wheatMask,Imgproc.MORPH_OPEN,kernel)
-        val planted=proposals(wheatMask)
-        (soil+planted).mapNotNull { bounds ->
-            sceneObject(ObjectKind.FIELD,null,"Tarla adayı",bounds,geometry,.55,ObjectEvidence.FIELD_PATTERN)
+
+        val base=(proposals(soil,0,soilBytes)+proposals(gold,0,goldBytes)+proposals(combined,0,combinedBytes))
+            .fold(mutableListOf<Region>()) { acc,b -> if (acc.none { sameObject(it,b) }) acc.add(b); acc }
+        var best=(repeatedFieldPatches(base)+splitFieldMask(combinedBytes,w,h,base,greenBytes,soilBytes))
+            .distinct().toList()
+        // Opening alone cannot split narrow bridges. Use separate erosion radii as
+        // alternative seed hypotheses, retain the best supported grid (not their union).
+        for (radius in listOf(2,4,6)) {
+            if (closed) break
+            val eroded=mats.mat()
+            val element=mats.own(Imgproc.getStructuringElement(Imgproc.MORPH_RECT,
+                Size((2*radius+1).toDouble(),(2*radius+1).toDouble())))
+            Imgproc.erode(combined,eroded,element)
+            val seeds=proposals(eroded,radius,combinedBytes)
+            val grid=splitFieldMask(combinedBytes,w,h,seeds,greenBytes,soilBytes)
+            // An isolated color patch or a larger accidental rectangle is not a grid.
+            if (grid.size >= 3 && grid.size > best.size) best=grid
+        }
+        val order=best.sortedBy { it.pixels }
+        val kept=mutableListOf<Region>()
+        for (b in order) if (kept.none { sameObject(it,b) }) kept.add(b)
+        kept.take(384).mapNotNull { b ->
+            val state=fieldState(diamondCoverage(soilBytes,w,h,b),diamondCoverage(greenBytes,w,h,b),
+                diamondCoverage(goldBytes,w,h,b))
+            val x=(b.x.toDouble()*geometry.imageWidth/w).roundToInt()
+            val y=(b.y.toDouble()*geometry.imageHeight/h).roundToInt()
+            val right=((b.x+b.width).toDouble()*geometry.imageWidth/w).roundToInt()
+            val bottom=((b.y+b.height).toDouble()*geometry.imageHeight/h).roundToInt()
+            val bounds=Region(x,y,right-x,bottom-y)
+            sceneObject(ObjectKind.FIELD,null,"Tarla • "+state.title,bounds,geometry,.55,
+                ObjectEvidence.FIELD_PATTERN)?.copy(fieldState=state)
         }.let(::mergeScene)
     }
 
@@ -346,11 +374,11 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         }
     }
 
-    private fun textured(gray: Mat): Boolean = Mats().use { tmp ->
+    private fun textured(gray: Mat,minDeviation: Double = 2.0): Boolean = Mats().use { tmp ->
         val mean = tmp.own(MatOfDouble())
         val deviation = tmp.own(MatOfDouble())
         Core.meanStdDev(gray,mean,deviation)
-        (deviation.toArray().firstOrNull() ?: 0.0) >= 2.0
+        (deviation.toArray().firstOrNull() ?: 0.0) >= minDeviation
     }
 
     private fun matchCandidates(input: Input, screenGray: Mat, screenHsv: Mat,
@@ -358,7 +386,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         val templateGray = mats.mat()
         val templateHsv = mats.mat()
         convert(input.template,templateGray,templateHsv)
-        if (!textured(templateGray)) {
+        if (!textured(templateGray,if (sceneScan || requireUnique) 8.0 else 2.0)) {
             if (requireUnique) error("Unusable reference texture")
             return@outer emptyList()
         }
@@ -376,7 +404,7 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
                 Imgproc.resize(templateGray,scaledGray,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_LINEAR)
                 // Resize RGB-derived HSV using nearest-neighbor to avoid hue interpolation across wrap.
                 Imgproc.resize(templateHsv,scaledHsv,Size(w.toDouble(),h.toDouble()),0.0,0.0,Imgproc.INTER_NEAREST)
-                if (!textured(scaledGray)) return@scaleLevel
+                if (!textured(scaledGray,if (sceneScan || requireUnique) 8.0 else 2.0)) return@scaleLevel
                 usableScales++
                 val scores = level.mat()
                 Imgproc.matchTemplate(screenGray,scaledGray,scores,Imgproc.TM_CCOEFF_NORMED)

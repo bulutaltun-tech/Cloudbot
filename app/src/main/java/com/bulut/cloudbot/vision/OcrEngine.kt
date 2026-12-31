@@ -15,7 +15,8 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 data class OcrCandidate(val value: String,val bounds: Region,val screenX: Float,val screenY: Float)
 data class OcrResult(val candidates: List<OcrCandidate>,val elapsedMs: Long,val failure: VisionFailure? = null,
-                     val objects: List<SceneObject> = emptyList(),val counters: List<HudReading> = emptyList())
+                     val objects: List<SceneObject> = emptyList(),val counters: List<HudReading> = emptyList(),
+                     val sampledFrames: Int = 0, val debug: DebugSnapshot? = null)
 
 /** Read-only bundled Latin OCR. No raw text or frame is written to storage/logs. */
 object OcrEngine {
@@ -36,22 +37,24 @@ object OcrEngine {
             val hud = if (lexicon == null) hudRegions(source.width,source.height) else emptyMap()
             // Independent disjoint crops with padding prevent nearby HUD badges from joining numbers.
             val atlas = linkedMapOf<HudKind,Region>()
+            val scales = linkedMapOf<HudKind,Int>()
             val bitmap = if (hud.isNotEmpty()) {
-                val scale = 2
-                val width = hud.values.maxOf { it.width } * scale+40
-                val height = hud.values.sumOf { it.height*scale+40 }
+                hud.forEach { (kind,r) -> scales[kind] = (104.0/r.height).toInt().coerceIn(2,4) }
+                val width = hud.maxOf { (kind,r) -> r.width*scales.getValue(kind) }+64
+                val height = hud.entries.sumOf { (kind,r) -> r.height*scales.getValue(kind)+64 }
                 val canvasBitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
                 owned=canvasBitmap
                 val canvas=Canvas(canvasBitmap)
                 canvas.drawColor(android.graphics.Color.BLACK)
                 val paint=Paint(Paint.FILTER_BITMAP_FLAG)
-                var y=20
+                var y=32
                 for ((kind,r) in hud) {
-                    val dst=Region(width-20-r.width*scale,y,r.width*scale,r.height*scale)
+                    val scale=scales.getValue(kind)
+                    val dst=Region(width-32-r.width*scale,y,r.width*scale,r.height*scale)
                     atlas[kind]=dst
                     canvas.drawBitmap(source,Rect(r.x,r.y,r.x+r.width,r.y+r.height),
                         Rect(dst.x,dst.y,dst.x+dst.width,dst.y+dst.height),paint)
-                    y+=dst.height+40
+                    y+=dst.height+64
                 }
                 canvasBitmap
             } else source.copy(Bitmap.Config.ARGB_8888,false) ?: error("OCR image copy failed")
@@ -95,8 +98,12 @@ object OcrEngine {
                             val reading=readHud(kind,roi,tokens) ?: return@mapNotNull null
                             val original=hud.getValue(kind)
                             val b=reading.bounds
-                            reading.copy(bounds=Region(original.x+(b.x-roi.x)/2, original.y+(b.y-roi.y)/2,
-                                (b.width+1)/2,(b.height+1)/2))
+                            val scale=scales.getValue(kind)
+                            val left = (b.x-roi.x)/scale
+                            val top = (b.y-roi.y)/scale
+                            val right = (b.x+b.width-roi.x+scale-1)/scale
+                            val bottom = (b.y+b.height-roi.y+scale-1)/scale
+                            reading.copy(bounds=Region(original.x+left,original.y+top,right-left,bottom-top))
                         }
                         OcrResult(candidates,SystemClock.elapsedRealtime()-start,objects=labels,counters=counters)
                     }

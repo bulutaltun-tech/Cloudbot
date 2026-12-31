@@ -5,8 +5,10 @@ import kotlin.math.roundToInt
 
 /** Fit a diamond lattice only when isolated, comparably sized plots support its geometry.
  * Each added cell independently needs visible mask coverage; no extrapolation beyond the image. */
-internal fun splitFieldMask(mask: ByteArray,w: Int,h: Int,seeds: List<Region>): List<Region> {
-    if (w<=0 || h<=0 || mask.size.toLong()!=w.toLong()*h) return emptyList()
+internal fun splitFieldMask(mask: ByteArray,w: Int,h: Int,seeds: List<Region>,
+                            green: ByteArray? = null, soil: ByteArray? = null): List<Region> {
+    if (w<=0 || h<=0 || mask.size.toLong()!=w.toLong()*h ||
+        (green != null && green.size != mask.size) || (soil != null && soil.size != mask.size)) return emptyList()
     val valid=seeds.filter { it.inside(w,h) && it.width>=8 && it.height>=6 }.take(384)
     val repeated=repeatedFieldPatches(valid)
     if (repeated.size<3) return emptyList()
@@ -46,7 +48,8 @@ internal fun splitFieldMask(mask: ByteArray,w: Int,h: Int,seeds: List<Region>): 
                 total++
                 if (mask[(b.y+y)*w+b.x+x].toInt() and 255 != 0) hit++
             }
-            if (total>0 && hit.toDouble()/total>=.88) cells.add(b)
+            if ((total>0 && hit.toDouble()/total>=.88) ||
+                (green != null && soil != null && plantedCellSupport(soil,green,w,h,b))) cells.add(b)
         }
         // Do not select a phase that fills many incidental similarly colored regions.
         // Grow only from observed seeds, through edge-adjacent supported cells.
@@ -66,4 +69,51 @@ internal fun splitFieldMask(mask: ByteArray,w: Int,h: Int,seeds: List<Region>): 
         }
     }
     return result
+}
+
+/** Conservative per-cell color evidence; not a crop identity or proof of harvest readiness.
+ * Grass alone must never create a field or a planted-state result. */
+internal fun fieldState(soil: Double, green: Double, gold: Double): FieldState {
+    if (listOf(soil,green,gold).any { !it.isFinite() || it !in 0.0..1.0 }) return FieldState.UNKNOWN
+    return when {
+        soil >= .65 && green <= .16 && gold <= .18 -> FieldState.EMPTY
+        gold >= .58 && green <= .26 -> FieldState.RIPE
+        green >= .28 && soil >= .22 && gold < .30 -> FieldState.PLANTED
+        else -> FieldState.UNKNOWN
+    }
+}
+
+/** A full diamond should have interior support, not just a brown rectangular contour.
+ * The input is a binary mask in frame pixels. */
+internal fun diamondCoverage(mask: ByteArray,w: Int,h: Int,r: Region): Double {
+    if (!r.inside(w,h) || mask.size.toLong()!=w.toLong()*h) return 0.0
+    var hit=0; var total=0
+    for (y in 0 until r.height step 2) for (x in 0 until r.width step 2) {
+        if (abs((x+.5)/r.width-.5)+abs((y+.5)/r.height-.5) > .42) continue
+        total++
+        if (mask[(r.y+y)*w+r.x+x].toInt() and 255 != 0) hit++
+    }
+    return if (total == 0) 0.0 else hit.toDouble()/total
+}
+
+/** Mixed vegetation requires both a soil rim and vegetation within an already
+ * seed-supported lattice. Green surroundings cannot independently extend a grid. */
+internal fun plantedCellSupport(soil: ByteArray,green: ByteArray,w: Int,h: Int,r: Region): Boolean {
+    if (!r.inside(w,h) || soil.size.toLong()!=w.toLong()*h || green.size!=soil.size) return false
+    var rim=0; var soilRim=0; var inner=0; var greenInner=0
+    for (y in 0 until r.height step 2) for (x in 0 until r.width step 2) {
+        val d=abs((x+.5)/r.width-.5)+abs((y+.5)/r.height-.5)
+        if (d>.48) continue
+        val i=(r.y+y)*w+r.x+x
+        if (d>=.28) {
+            rim++
+            if (soil[i].toInt() and 255 != 0) soilRim++
+        } else {
+            inner++
+            if (green[i].toInt() and 255 != 0) greenInner++
+        }
+    }
+    return rim>0 && inner>0 && soilRim.toDouble()/rim>=.48 &&
+        greenInner.toDouble()/inner>=.65 && diamondCoverage(soil,w,h,r)>=.22 &&
+        diamondCoverage(green,w,h,r)>=.28
 }
