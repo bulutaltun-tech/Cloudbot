@@ -216,10 +216,24 @@ class VisionEngine(private val journal: ErrorJournal) : Closeable {
         try {
             Imgproc.findContours(mask,contours,hierarchy,Imgproc.RETR_EXTERNAL,Imgproc.CHAIN_APPROX_SIMPLE)
             val patches = contours.asSequence().mapNotNull { contour ->
-                val b = Imgproc.boundingRect(contour)
+                // The OpenCV 5 Android binding has no boundingRect/contourArea here.
+                // Use the contour vertices: bounding box + shoelace polygon area.
+                val points = contour.toArray()
+                if (points.size < 3) return@mapNotNull null
+                val left = points.minOf { it.x }.toInt()
+                val top = points.minOf { it.y }.toInt()
+                val rightEdge = points.maxOf { it.x }.toInt()
+                val bottomEdge = points.maxOf { it.y }.toInt()
+                val b = Rect(left,top,rightEdge-left+1,bottomEdge-top+1)
                 if (b.width < 10 || b.height < 8 || b.width > w*.20 || b.height > h*.28) return@mapNotNull null
                 val ratio = b.width.toDouble()/b.height
-                val fill = Imgproc.contourArea(contour)/(b.width.toDouble()*b.height)
+                var twiceArea = 0.0
+                for (i in points.indices) {
+                    val a = points[i]
+                    val next = points[(i+1)%points.size]
+                    twiceArea += a.x*next.y-next.x*a.y
+                }
+                val fill = kotlin.math.abs(twiceArea)*.5/(b.width.toDouble()*b.height)
                 if (ratio !in .9..2.8 || fill !in .36..0.85) return@mapNotNull null
                 val x = (b.x.toDouble()*geometry.imageWidth/w).roundToInt()
                 val y = (b.y.toDouble()*geometry.imageHeight/h).roundToInt()
