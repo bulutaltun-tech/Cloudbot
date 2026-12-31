@@ -5,10 +5,21 @@ import android.os.Process
 import com.bulut.cloudbot.diagnostics.ErrorCode
 import com.bulut.cloudbot.diagnostics.ErrorJournal
 import kotlin.system.exitProcess
+import com.bulut.cloudbot.knowledge.FarmKnowledge
+import com.bulut.cloudbot.knowledge.FarmKnowledgeLoader
 
 class CloudBotApplication : Application() {
     lateinit var errors: ErrorJournal
         private set
+
+    val farmKnowledge: FarmKnowledge? by lazy {
+        try {
+            FarmKnowledgeLoader.load(this)
+        } catch (e: Exception) {
+            errors.record(ErrorCode.KNOWLEDGE_FAILED, e)
+            null
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

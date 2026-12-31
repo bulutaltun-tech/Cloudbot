@@ -14,7 +14,8 @@ enum class ErrorCode(val id: String, val module: String, val description: String
     VISION_FAILED("CB-VIS-001", "Görüntü analizi", "Görüntü analizi başarısız."),
     GESTURE_FAILED("CB-GEST-001", "Dokunma motoru", "Dokunma işlemi başarısız."),
     OVERLAY_FAILED("CB-OVER-001", "Kontrol paneli", "Kontrol paneli işlemi başarısız."),
-    DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız.")
+    DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız."),
+    KNOWLEDGE_FAILED("CB-KNOW-001", "Bilgi kataloğu", "Mekanik kataloğu okunamadı.")
 }
 
 data class ErrorEntry(val timeMillis: Long, val code: ErrorCode, val trace: String) {

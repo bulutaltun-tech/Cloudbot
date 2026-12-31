@@ -23,7 +23,7 @@ import com.bulut.cloudbot.ui.CloudTextStyle
 import com.bulut.cloudbot.ui.ThemeMode
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var awaitingOverlay = false
@@ -134,6 +134,8 @@ class MainActivity : Activity() {
         val shell = ui.shell(page != Page.HOME,{ navigate(Page.HOME) },{ navigate(Page.SETTINGS) })
         if (page == Page.ERRORS) {
             renderErrors(shell)
+        } else if (page == Page.KNOWLEDGE) {
+            renderKnowledge(shell)
         } else if (page == Page.SETTINGS) {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
             val overlay = ui.card()
@@ -155,6 +157,11 @@ class MainActivity : Activity() {
             })
             ui.add(access,ui.button("Durumu yenile",CloudKind.SECONDARY) { render() })
             ui.add(shell.body,access)
+            val knowledge = ui.card()
+            ui.add(knowledge,ui.setting("Oyun bilgi kataloğu","Mekanikler",R.drawable.ic_info) {
+                navigate(Page.KNOWLEDGE)
+            })
+            ui.add(shell.body,knowledge)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {
@@ -185,6 +192,35 @@ class MainActivity : Activity() {
             ui.add(shell.body,state)
         }
         ui.attach(this,shell)
+    }
+
+    private fun renderKnowledge(shell: CloudUi.Shell) {
+        ui.add(shell.body,ui.text("Oyun bilgi kataloğu",CloudTextStyle.TITLE))
+        ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+        val catalog = (application as CloudBotApplication).farmKnowledge
+        if (catalog == null) {
+            ui.add(shell.body,ui.text("Katalog okunamadı. Hata günlüğünü kontrol et.",CloudTextStyle.CAPTION))
+            return
+        }
+        ui.add(shell.body,ui.text(catalog.modules.size.toString() + " mekanik ailesi · " + catalog.topicCount + " konu",CloudTextStyle.SUBTITLE))
+        ui.add(shell.body,ui.text("Seviye tek başına erişim garantisi değildir. Katalog bilgi amaçlıdır; görev çalıştırmaz.",CloudTextStyle.CAPTION))
+        catalog.modules.groupBy { it.area }.forEach { (area, modules) ->
+            val card = ui.card()
+            ui.add(card,ui.text(area,CloudTextStyle.SUBTITLE))
+            modules.forEach { module ->
+                val level = module.minFarmLevel?.let { "Seviye " + it + "+" } ?: "Koşul doğrulanmalı"
+                ui.add(card,ui.setting(module.title,level,R.drawable.ic_info) {
+                    val details = listOf(
+                        level,
+                        if (module.seasonal) "Aktif etkinlik gerekli." else "",
+                        "Konular: " + module.mechanics.joinToString(", "),
+                        "Gerekli gözlemler: " + module.observations.joinToString(", ")
+                    ).filter { it.isNotBlank() }.joinToString("\n\n")
+                    ui.dialog(module.title,details,emptyList())
+                })
+            }
+            ui.add(shell.body,card)
+        }
     }
 
     private fun renderErrors(shell: CloudUi.Shell) {

@@ -1,0 +1,1336 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-31",
+  "coverage": "Mechanic families; not a complete item/recipe database. Known level thresholds only; actual access requires observation.",
+  "sources": {
+    "general": "https://support.supercell.com/hay-day/en/game/index.html",
+    "products": "https://support.supercell.com/hay-day/en/articles/products.html",
+    "animals": "https://support.supercell.com/hay-day/en/articles/farm-animals.html",
+    "helpers": "https://support.supercell.com/hay-day/en/articles/farm-helpers.html",
+    "storage": "https://support.supercell.com/hay-day/tr/articles/silo-barn-tackle-box.html",
+    "shop": "https://support.supercell.com/hay-day/en/articles/the-shop.html",
+    "road": "https://support.supercell.com/hay-day/tr/articles/roadside-shop-2-2.html",
+    "truck": "https://support.supercell.com/hay-day/tr/articles/truck-orders-2-2.html",
+    "fish": "https://support.supercell.com/hay-day/en/articles/catching-trapping.html",
+    "book": "https://support.supercell.com/hay-day/en/articles/fishing-book-2.html",
+    "expand": "https://support.supercell.com/hay-day/en/articles/expanding-your-farm.html",
+    "town": "https://support.supercell.com/hay-day/en/articles/town-introduction.html",
+    "visitors": "https://support.supercell.com/hay-day/en/articles/town-visitors-2.html",
+    "train": "https://support.supercell.com/hay-day/en/articles/the-train-station.html",
+    "derby": "https://support.supercell.com/hay-day/en/articles/about-the-derby.html",
+    "derbyTasks": "https://support.supercell.com/hay-day/en/articles/derby-tasks-2.html",
+    "valley": "https://support.supercell.com/hay-day/en/articles/about-valley-2.html",
+    "valleyCurrency": "https://support.supercell.com/hay-day/en/articles/valley-currencies-2.html",
+    "regular": "https://support.supercell.com/hay-day/en/articles/regular-events.html",
+    "global": "https://support.supercell.com/hay-day/en/articles/global-events.html",
+    "fair": "https://support.supercell.com/hay-day/en/articles/county-fair.html",
+    "tasks": "https://support.supercell.com/hay-day/tr/articles/task-events.html",
+    "design": "https://support.supercell.com/hay-day/en/articles/design-festival-2.html",
+    "pass": "https://support.supercell.com/hay-day/en/articles/about-farm-pass-3.html",
+    "goals": "https://support.supercell.com/hay-day/en/articles/goals-and-rewards.html",
+    "gift": "https://support.supercell.com/hay-day/en/articles/gift-cards.html",
+    "booster": "https://support.supercell.com/hay-day/en/articles/boosters-2.html",
+    "achievements": "https://support.supercell.com/hay-day/en/articles/achievements-2.html",
+    "edit": "https://support.supercell.com/hay-day/en/articles/edit-mode.html",
+    "maggie": "https://support.supercell.com/hay-day/en/articles/the-basics.html",
+    "update": "https://support.supercell.com/hay-day/en/articles/hd-whats-new-dec-26.html"
+  },
+  "modules": [
+    {
+      "id": "crops",
+      "title": "Tarla ve ekinler",
+      "area": "Çiftlik",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "products"
+      ],
+      "mechanics": [
+        "Ekin türleri",
+        "Ekim",
+        "Büyüme",
+        "Hasat",
+        "Tohum stoku",
+        "Tarla kapasitesi"
+      ],
+      "observations": [
+        "ekin türü",
+        "boş alan",
+        "olgunluk",
+        "tohum",
+        "silo boşluğu"
+      ]
+    },
+    {
+      "id": "orchard",
+      "title": "Ağaç ve çalılar",
+      "area": "Çiftlik",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Meyve üretimi",
+        "Hasat",
+        "Solma",
+        "Canlandırma yardımı",
+        "Kuruyan bitkiler",
+        "Yeni bitki"
+      ],
+      "observations": [
+        "bitki tipi",
+        "olgunluk",
+        "yardım durumu",
+        "alet stoku"
+      ]
+    },
+    {
+      "id": "farm_animals",
+      "title": "Çiftlik hayvanları",
+      "area": "Çiftlik",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "animals"
+      ],
+      "mechanics": [
+        "Hayvan türü",
+        "Barınak",
+        "Besleme",
+        "Ürün toplama",
+        "Üretim döngüsü"
+      ],
+      "observations": [
+        "hayvan türü",
+        "açlık",
+        "ürün hazır",
+        "yem stoku"
+      ]
+    },
+    {
+      "id": "feed",
+      "title": "Yem üretimi",
+      "area": "Üretim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "products",
+        "animals"
+      ],
+      "mechanics": [
+        "Yem değirmeni",
+        "Yem çeşitleri",
+        "Hammadde",
+        "Üretim kuyruğu",
+        "Hazır yem"
+      ],
+      "observations": [
+        "makine",
+        "tarif",
+        "hammadde",
+        "kuyruk",
+        "hazır ürün"
+      ]
+    },
+    {
+      "id": "production",
+      "title": "Üretim makineleri",
+      "area": "Üretim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "products"
+      ],
+      "mechanics": [
+        "Makine türleri",
+        "Tarifler",
+        "Malzeme bağımlılıkları",
+        "Üretime alınan işler",
+        "Hazır ürün",
+        "Kuyruk yuvaları",
+        "Makine ustalığı"
+      ],
+      "observations": [
+        "makine varlığı",
+        "tarif açık mı",
+        "malzeme",
+        "süre",
+        "boş yuva",
+        "depo"
+      ]
+    },
+    {
+      "id": "pets",
+      "title": "Evcil hayvanlar",
+      "area": "Çiftlik",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "animals"
+      ],
+      "mechanics": [
+        "Evcil hayvan çeşitleri",
+        "Evler",
+        "Besleme",
+        "Uyku",
+        "Uyanma",
+        "Ödül"
+      ],
+      "observations": [
+        "hayvan",
+        "ev",
+        "yem",
+        "uyku",
+        "ödül"
+      ]
+    },
+    {
+      "id": "barn",
+      "title": "Ağıl ve ürün stoku",
+      "area": "Depo",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "storage"
+      ],
+      "mechanics": [
+        "Ürün miktarı",
+        "Kapasite",
+        "Boş yer",
+        "Yükseltme malzemeleri",
+        "Depo doluluğu"
+      ],
+      "observations": [
+        "stok",
+        "kapasite",
+        "yükseltme malzemesi"
+      ]
+    },
+    {
+      "id": "silo",
+      "title": "Silo ve ekin stoku",
+      "area": "Depo",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "storage"
+      ],
+      "mechanics": [
+        "Ekin ve meyve stoku",
+        "Kapasite",
+        "Boş yer",
+        "Yükseltme"
+      ],
+      "observations": [
+        "stok",
+        "kapasite",
+        "yükseltme malzemesi"
+      ]
+    },
+    {
+      "id": "tackle_storage",
+      "title": "Balıkçılık malzemeleri",
+      "area": "Depo",
+      "minFarmLevel": 27,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "storage",
+        "fish"
+      ],
+      "mechanics": [
+        "Yem stoku",
+        "Ağ stoku",
+        "Tuzak stoku",
+        "Kapasite",
+        "Yükseltme"
+      ],
+      "observations": [
+        "malzeme",
+        "kapasite",
+        "boş yer"
+      ]
+    },
+    {
+      "id": "roadside",
+      "title": "Yol kenarı dükkânı",
+      "area": "Ticaret",
+      "minFarmLevel": 7,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "road"
+      ],
+      "mechanics": [
+        "Satış ilanları",
+        "Satış yuvaları",
+        "Fiyat",
+        "Satılmış ürün",
+        "İlan durumu"
+      ],
+      "observations": [
+        "ürün",
+        "miktar",
+        "fiyat",
+        "yuva",
+        "satış durumu"
+      ]
+    },
+    {
+      "id": "newspaper",
+      "title": "Gazete ve diğer dükkânlar",
+      "area": "Ticaret",
+      "minFarmLevel": null,
+      "requires": [
+        "roadside"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "general",
+        "road"
+      ],
+      "mechanics": [
+        "İlanlar",
+        "Ürün arama",
+        "Dükkân ziyareti",
+        "Ürün bulunabilirliği"
+      ],
+      "observations": [
+        "ilan",
+        "ürün",
+        "fiyat",
+        "stok",
+        "dükkân"
+      ]
+    },
+    {
+      "id": "farm_visitors",
+      "title": "Çiftlik ziyaretçileri",
+      "area": "Sipariş",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Ziyaretçi talebi",
+        "İstenen miktar",
+        "Teklif",
+        "Ödül",
+        "Ziyaretçi durumu"
+      ],
+      "observations": [
+        "talep",
+        "stok",
+        "ödül",
+        "ziyaretçi"
+      ]
+    },
+    {
+      "id": "truck",
+      "title": "Kamyon siparişleri",
+      "area": "Sipariş",
+      "minFarmLevel": 4,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "truck"
+      ],
+      "mechanics": [
+        "Sipariş tahtası",
+        "Malzeme talebi",
+        "Gönderim durumu",
+        "Ödül",
+        "Yeni sipariş"
+      ],
+      "observations": [
+        "talep",
+        "stok",
+        "ödül",
+        "hazırlık"
+      ]
+    },
+    {
+      "id": "daily_counter",
+      "title": "Günlük sipariş sayacı",
+      "area": "Sipariş",
+      "minFarmLevel": 12,
+      "requires": [
+        "truck"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "truck"
+      ],
+      "mechanics": [
+        "Günlük ilerleme",
+        "Ödül eşiği",
+        "Ödül durumu"
+      ],
+      "observations": [
+        "günlük sayaç",
+        "ödül",
+        "zaman"
+      ]
+    },
+    {
+      "id": "boat",
+      "title": "Tekne siparişleri",
+      "area": "Sipariş",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Gemi varışı",
+        "Sandıklar",
+        "Ürün talepleri",
+        "Yardım isteği",
+        "Kalkış",
+        "Süre ve ödül"
+      ],
+      "observations": [
+        "sandıklar",
+        "stok",
+        "süre",
+        "yardım",
+        "ödül"
+      ]
+    },
+    {
+      "id": "mine",
+      "title": "Maden",
+      "area": "Üretim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Maden yapısı",
+        "Kazı araçları",
+        "Cevherler",
+        "Çıkan malzemeler"
+      ],
+      "observations": [
+        "maden varlığı",
+        "alet",
+        "cevher",
+        "kapasite"
+      ]
+    },
+    {
+      "id": "metals",
+      "title": "Metal işleme ve kuyumculuk",
+      "area": "Üretim",
+      "minFarmLevel": null,
+      "requires": [
+        "production"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "products",
+        "general"
+      ],
+      "mechanics": [
+        "Cevher işleme",
+        "Külçe üretimi",
+        "Takı tarifleri",
+        "Kuyruk",
+        "Malzeme zinciri"
+      ],
+      "observations": [
+        "makine",
+        "tarif",
+        "cevher",
+        "kuyruk",
+        "depo"
+      ]
+    },
+    {
+      "id": "fishing",
+      "title": "Balıkçılık gölü",
+      "area": "Balıkçılık",
+      "minFarmLevel": 27,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "fish",
+        "expand"
+      ],
+      "mechanics": [
+        "Göl erişimi",
+        "Balık noktaları",
+        "Olta yemi",
+        "Balık türleri",
+        "Balıkçılık becerisi",
+        "Nokta yenilenme süresi"
+      ],
+      "observations": [
+        "göl açık mı",
+        "nokta",
+        "yem",
+        "beceri",
+        "süre"
+      ]
+    },
+    {
+      "id": "lures",
+      "title": "Olta yemi üretimi",
+      "area": "Balıkçılık",
+      "minFarmLevel": 27,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "fish"
+      ],
+      "mechanics": [
+        "Yem makinesi",
+        "Yem çeşitleri",
+        "Kupon gereksinimleri",
+        "Kuyruk",
+        "Hazır yem"
+      ],
+      "observations": [
+        "makine",
+        "yem türü",
+        "malzemeler",
+        "kuyruk"
+      ]
+    },
+    {
+      "id": "nets",
+      "title": "Ağlar ve ıstakoz",
+      "area": "Balıkçılık",
+      "minFarmLevel": 30,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "fish"
+      ],
+      "mechanics": [
+        "Ağ üretimi",
+        "Balık ağı",
+        "Istakoz tuzağı",
+        "Istakoz havuzu",
+        "Hazır av"
+      ],
+      "observations": [
+        "ağ",
+        "tuzak",
+        "nokta",
+        "bekleme",
+        "havuz"
+      ]
+    },
+    {
+      "id": "ducks",
+      "title": "Ördekler ve tüyler",
+      "area": "Balıkçılık",
+      "minFarmLevel": 50,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "fish"
+      ],
+      "mechanics": [
+        "Ördek tuzağı",
+        "Ördek salonu",
+        "Tüy üretimi",
+        "Hazır ürün"
+      ],
+      "observations": [
+        "tuzak",
+        "salon",
+        "ördek",
+        "süre"
+      ]
+    },
+    {
+      "id": "mussels",
+      "title": "Midye yatakları",
+      "area": "Balıkçılık",
+      "minFarmLevel": null,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "expand",
+        "update"
+      ],
+      "mechanics": [
+        "Midye alanı",
+        "Alan açma",
+        "Midye durumu",
+        "Beceri koşulu"
+      ],
+      "observations": [
+        "alan",
+        "beceri",
+        "açılma koşulu",
+        "hazır ürün"
+      ]
+    },
+    {
+      "id": "fishing_book",
+      "title": "Balık koleksiyonu",
+      "area": "Balıkçılık",
+      "minFarmLevel": 27,
+      "requires": [
+        "fishing"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "book",
+        "update"
+      ],
+      "mechanics": [
+        "Balık türü",
+        "Ağırlık kategorisi",
+        "Koleksiyon ilerlemesi",
+        "Ödüller"
+      ],
+      "observations": [
+        "tür",
+        "kayıt",
+        "kategoriler",
+        "ödül"
+      ]
+    },
+    {
+      "id": "town",
+      "title": "Kasaba",
+      "area": "Kasaba",
+      "minFarmLevel": 34,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "town"
+      ],
+      "mechanics": [
+        "Kasabaya erişim",
+        "El arabası",
+        "İtibar",
+        "Kasaba genişleme",
+        "İstek panosu"
+      ],
+      "observations": [
+        "onarım",
+        "itibar",
+        "alan",
+        "istekler"
+      ]
+    },
+    {
+      "id": "town_visitors",
+      "title": "Kasaba ziyaretçileri",
+      "area": "Kasaba",
+      "minFarmLevel": 34,
+      "requires": [
+        "town"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "town",
+        "visitors"
+      ],
+      "mechanics": [
+        "Ziyaretçi istekleri",
+        "Hizmet binaları",
+        "Ürün talepleri",
+        "Servis süreleri",
+        "Ödüller",
+        "Ziyaret durumu"
+      ],
+      "observations": [
+        "ziyaretçi",
+        "bina",
+        "istek",
+        "stok",
+        "süre",
+        "itibar"
+      ]
+    },
+    {
+      "id": "train",
+      "title": "Tren ve istasyon",
+      "area": "Kasaba",
+      "minFarmLevel": 34,
+      "requires": [
+        "town"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "train",
+        "town"
+      ],
+      "mechanics": [
+        "Ana tren",
+        "Kişisel tren",
+        "Ziyaretçi kapasitesi",
+        "Sefer durumu",
+        "Tren yükseltmeleri"
+      ],
+      "observations": [
+        "istasyon",
+        "tren",
+        "itibar",
+        "kapasite",
+        "süre"
+      ]
+    },
+    {
+      "id": "sanctuary",
+      "title": "Hayvan barınağı",
+      "area": "Kasaba",
+      "minFarmLevel": null,
+      "requires": [
+        "town"
+      ],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Barınak hayvanları",
+        "Yapboz parçaları",
+        "Hayvan kitapları",
+        "Besleme",
+        "Ziyaretçi ödülleri"
+      ],
+      "observations": [
+        "barınak",
+        "yapboz",
+        "yem",
+        "hayvan"
+      ]
+    },
+    {
+      "id": "neighborhood",
+      "title": "Mahalle ve dayanışma",
+      "area": "Sosyal",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Mahalle üyeliği",
+        "Ürün talepleri",
+        "Bağışlar",
+        "Yardımlaşma",
+        "Mahalle hedefleri"
+      ],
+      "observations": [
+        "üyelik",
+        "istek",
+        "stok",
+        "yardım durumu"
+      ]
+    },
+    {
+      "id": "friends",
+      "title": "Arkadaşlar ve yardım",
+      "area": "Sosyal",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Arkadaş listesi",
+        "Çiftlik ziyareti",
+        "Tekne yardımı",
+        "Bitki yardımı",
+        "Kamyon yardımı",
+        "Kasaba yardımı"
+      ],
+      "observations": [
+        "arkadaş",
+        "yardım türü",
+        "istek",
+        "durum"
+      ]
+    },
+    {
+      "id": "gift_cards",
+      "title": "Teşekkür kartları ve posta",
+      "area": "Sosyal",
+      "minFarmLevel": 15,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "gift"
+      ],
+      "mechanics": [
+        "Teşekkür mektubu",
+        "Hediye kartı",
+        "Posta",
+        "Ödül kataloğu"
+      ],
+      "observations": [
+        "posta",
+        "kart sayısı",
+        "ödül"
+      ]
+    },
+    {
+      "id": "derby",
+      "title": "Derbi",
+      "area": "Etkinlikler",
+      "minFarmLevel": 18,
+      "requires": [
+        "neighborhood"
+      ],
+      "seasonal": true,
+      "sourceIds": [
+        "derby",
+        "derbyTasks"
+      ],
+      "mechanics": [
+        "Derbi türü",
+        "Görev havuzu",
+        "Puan",
+        "Görev süresi",
+        "At nalı ödülleri",
+        "Lig",
+        "Takım ilerlemesi"
+      ],
+      "observations": [
+        "sezon",
+        "üyelik",
+        "görev",
+        "gerçek makine erişimi",
+        "stok",
+        "süre",
+        "ödül"
+      ]
+    },
+    {
+      "id": "valley",
+      "title": "Vadi",
+      "area": "Etkinlikler",
+      "minFarmLevel": 25,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "valley",
+        "valleyCurrency"
+      ],
+      "mechanics": [
+        "Sezon",
+        "Yakıt",
+        "Kamyon",
+        "Harita",
+        "Bina istekleri",
+        "Tavuklar",
+        "Hayvan kurtarma",
+        "Jetonlar",
+        "Vadi dükkânı",
+        "Günlük görevler"
+      ],
+      "observations": [
+        "sezon",
+        "yakıt",
+        "konum",
+        "görev",
+        "jeton",
+        "ödül"
+      ]
+    },
+    {
+      "id": "farm_pass",
+      "title": "Çiftlik kartı",
+      "area": "Etkinlikler",
+      "minFarmLevel": 11,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "pass",
+        "goals"
+      ],
+      "mechanics": [
+        "Günlük hedefler",
+        "Sezonluk hedefler",
+        "Puan",
+        "Ücretsiz ödül yolu",
+        "Ücretli ödül yolu",
+        "Avantajlar"
+      ],
+      "observations": [
+        "sezon",
+        "hedef",
+        "puan",
+        "ödül",
+        "avantaj"
+      ]
+    },
+    {
+      "id": "regular_events",
+      "title": "Olağan etkinlikler",
+      "area": "Etkinlikler",
+      "minFarmLevel": 9,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "regular"
+      ],
+      "mechanics": [
+        "Etkinlik takvimi",
+        "Sipariş bonusu",
+        "Üretim bonusu",
+        "Ödül değişikliği"
+      ],
+      "observations": [
+        "aktif etkinlik",
+        "koşul",
+        "ödül",
+        "süre"
+      ]
+    },
+    {
+      "id": "global_events",
+      "title": "Küresel etkinlikler",
+      "area": "Etkinlikler",
+      "minFarmLevel": 9,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "global"
+      ],
+      "mechanics": [
+        "Kişisel hedef",
+        "Topluluk hedefi",
+        "Katkı",
+        "Ödül"
+      ],
+      "observations": [
+        "etkinlik",
+        "ilerleme",
+        "hedef",
+        "süre",
+        "ödül"
+      ]
+    },
+    {
+      "id": "county_fair",
+      "title": "İlçe panayırı",
+      "area": "Etkinlikler",
+      "minFarmLevel": 11,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "fair"
+      ],
+      "mechanics": [
+        "Ürün talepleri",
+        "Sepetler",
+        "Puan",
+        "Günlük ilerleme",
+        "Ödüller"
+      ],
+      "observations": [
+        "etkinlik",
+        "istek",
+        "stok",
+        "puan",
+        "süre"
+      ]
+    },
+    {
+      "id": "task_events",
+      "title": "Görev etkinlikleri",
+      "area": "Etkinlikler",
+      "minFarmLevel": 11,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "tasks"
+      ],
+      "mechanics": [
+        "Görev listesi",
+        "Üretim görevleri",
+        "Toplama görevleri",
+        "Puan",
+        "Sıralama",
+        "Ödüller"
+      ],
+      "observations": [
+        "etkinlik",
+        "görev",
+        "gereksinim",
+        "puan",
+        "süre"
+      ]
+    },
+    {
+      "id": "design_festival",
+      "title": "Tasarım festivali",
+      "area": "Etkinlikler",
+      "minFarmLevel": 23,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "design"
+      ],
+      "mechanics": [
+        "Tasarım alanı",
+        "Tema",
+        "Dekorasyon envanteri",
+        "Gönderim",
+        "Oylama",
+        "Ödül"
+      ],
+      "observations": [
+        "etkinlik",
+        "tema",
+        "dekor",
+        "durum",
+        "ödül"
+      ]
+    },
+    {
+      "id": "farm_together",
+      "title": "Birlikte çiftçilik ve topluluk",
+      "area": "Etkinlikler",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "update"
+      ],
+      "mechanics": [
+        "Ortak hedefler",
+        "Katkı",
+        "Topluluk ilerlemesi",
+        "Davet sistemi",
+        "Ödül"
+      ],
+      "observations": [
+        "etkinlik",
+        "hedef",
+        "katkı",
+        "süre",
+        "ödül"
+      ]
+    },
+    {
+      "id": "seasonal",
+      "title": "Özel ve sezonluk içerikler",
+      "area": "Etkinlikler",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": true,
+      "sourceIds": [
+        "general",
+        "update"
+      ],
+      "mechanics": [
+        "Geçici makineler",
+        "Geçici ürünler",
+        "Etkinlik parası",
+        "Süreli dükkân",
+        "Değişken görevler",
+        "Sezon ödülleri"
+      ],
+      "observations": [
+        "etkinlik kimliği",
+        "geçici ürün",
+        "para",
+        "süre",
+        "ödül"
+      ]
+    },
+    {
+      "id": "boosters",
+      "title": "Hızlandırıcılar",
+      "area": "Gelişim",
+      "minFarmLevel": 35,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "booster"
+      ],
+      "mechanics": [
+        "Hızlandırıcı envanteri",
+        "Normal ve süper kartlar",
+        "Etki türü",
+        "Süre",
+        "Aktif yuvalar"
+      ],
+      "observations": [
+        "kart",
+        "etki",
+        "süre",
+        "yuva"
+      ]
+    },
+    {
+      "id": "tom",
+      "title": "Tom yardımcısı",
+      "area": "Gelişim",
+      "minFarmLevel": 14,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "helpers"
+      ],
+      "mechanics": [
+        "Ürün arama",
+        "Yardımcı durumu",
+        "Bitiş süresi",
+        "Ürün teklifi"
+      ],
+      "observations": [
+        "yardımcı",
+        "ürün",
+        "miktar",
+        "süre",
+        "maliyet"
+      ]
+    },
+    {
+      "id": "farm_helpers",
+      "title": "Rose ve Ernest",
+      "area": "Gelişim",
+      "minFarmLevel": 33,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "helpers"
+      ],
+      "mechanics": [
+        "Yem ve hayvan ürünleri",
+        "Süt ve şeker ürünleri",
+        "Yardımcı stoku",
+        "Hedef miktarlar",
+        "Süre"
+      ],
+      "observations": [
+        "yardımcı",
+        "stok",
+        "hedef",
+        "süre"
+      ]
+    },
+    {
+      "id": "expansion",
+      "title": "Arazi genişletme",
+      "area": "Gelişim",
+      "minFarmLevel": 22,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "expand"
+      ],
+      "mechanics": [
+        "Arazi parselleri",
+        "Genişletme izinleri",
+        "Malzeme ihtiyaçları",
+        "Özel alanlar"
+      ],
+      "observations": [
+        "parsel",
+        "izin",
+        "malzeme",
+        "açılma koşulu"
+      ]
+    },
+    {
+      "id": "upgrades",
+      "title": "Bina ve kapasite iyileştirmeleri",
+      "area": "Gelişim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "storage",
+        "town",
+        "train"
+      ],
+      "mechanics": [
+        "Depo yükseltmeleri",
+        "Kasaba bina özellikleri",
+        "Tren yükseltmeleri",
+        "Malzeme envanteri"
+      ],
+      "observations": [
+        "yapı",
+        "seviye",
+        "malzeme",
+        "maliyet"
+      ]
+    },
+    {
+      "id": "decor",
+      "title": "Dekorasyon ve tasarım",
+      "area": "Gelişim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "shop",
+        "edit"
+      ],
+      "mechanics": [
+        "Dekorasyon envanteri",
+        "Yerleşim",
+        "Düzen düzenleme",
+        "Düzen yuvaları",
+        "Depolanan dekorlar"
+      ],
+      "observations": [
+        "dekor",
+        "yerleşim",
+        "yuva",
+        "maliyet"
+      ]
+    },
+    {
+      "id": "maggie",
+      "title": "Maggie ve bina görünümü",
+      "area": "Gelişim",
+      "minFarmLevel": 31,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "maggie"
+      ],
+      "mechanics": [
+        "Bina parçaları",
+        "Stil koleksiyonu",
+        "Özelleştirme",
+        "Başarı koşulu",
+        "Maliyet"
+      ],
+      "observations": [
+        "başarı sayısı",
+        "teklif",
+        "stil",
+        "maliyet"
+      ]
+    },
+    {
+      "id": "achievements",
+      "title": "Başarılar ve deneyim",
+      "area": "Gelişim",
+      "minFarmLevel": 6,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "achievements"
+      ],
+      "mechanics": [
+        "Başarı listesi",
+        "Aşama ilerlemesi",
+        "Deneyim",
+        "Ödüller"
+      ],
+      "observations": [
+        "başarı",
+        "aşama",
+        "ilerleme",
+        "ödül"
+      ]
+    },
+    {
+      "id": "shop",
+      "title": "Oyun içi mağaza ve para birimleri",
+      "area": "Ekonomi",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "shop"
+      ],
+      "mechanics": [
+        "Altın",
+        "Elmas",
+        "Kuponlar",
+        "Tavuk kuponu",
+        "Bina alışverişi",
+        "Ürün teklifi",
+        "Gerçek para teklifi"
+      ],
+      "observations": [
+        "para türü",
+        "bakiye",
+        "maliyet",
+        "satın alma türü"
+      ]
+    },
+    {
+      "id": "daily_rewards",
+      "title": "Günlük ödüller ve şans içerikleri",
+      "area": "Ekonomi",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general"
+      ],
+      "mechanics": [
+        "Şans çarkı",
+        "Günlük ödül",
+        "Gizemli kutu",
+        "Hediye paketi",
+        "Ücretsiz teklif"
+      ],
+      "observations": [
+        "ödül",
+        "süre",
+        "maliyet",
+        "uygunluk"
+      ]
+    },
+    {
+      "id": "progression",
+      "title": "Seviye ve yeni içerik",
+      "area": "Gelişim",
+      "minFarmLevel": null,
+      "requires": [],
+      "seasonal": false,
+      "sourceIds": [
+        "general",
+        "products"
+      ],
+      "mechanics": [
+        "Çiftlik seviyesi",
+        "Deneyim",
+        "Yeni açılan içerikler",
+        "Onarım koşulları",
+        "Yeni ürün ve makineler"
+      ],
+      "observations": [
+        "seviye",
+        "deneyim",
+        "açılma koşulu",
+        "gözlenen içerik"
+      ]
+    }
+  ]
+}
