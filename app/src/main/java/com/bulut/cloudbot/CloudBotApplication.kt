@@ -33,6 +33,8 @@ class CloudBotApplication : Application() {
         }.firstOrNull { it.id == id && visualReferences.has(it) }
     }
 
+    val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
+
     override fun onCreate() {
         super.onCreate()
         errors = ErrorJournal(this)

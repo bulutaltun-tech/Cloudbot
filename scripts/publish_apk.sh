@@ -28,11 +28,37 @@ if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > ex
     jq -e '.isDraft == false and any(.assets[]; .name == "CloudBot.apk" and .size > 0)' existing-release.json >/dev/null
     echo "Existing release verified; no asset overwrite: $tag"
 else
-    gh release create "$tag" CloudBot.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+    mkdir -p update-assets
+    # Build direct deltas from the three most recent earlier signed releases.
+    prior="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft |
+        jq -r '.[] | select(.isDraft == false) | .tagName' |
+        grep -E '^v0\.1\.[0-9]+$' | sed 's/v0\.1\.//' | sort -nr | awk -v current="$GITHUB_RUN_NUMBER" '$1 < current' | head -n 3 || true)"
+    for build in $prior; do
+        work="$(mktemp -d)"
+        delta="update-assets/CloudBot-$build-$GITHUB_RUN_NUMBER.delta"
+        if gh release download "v0.1.$build" --repo "$GITHUB_REPOSITORY" --pattern CloudBot.apk --dir "$work" &&
+            "$tools/apksigner" verify --print-certs "$work/CloudBot.apk" > "$work/signature.txt" &&
+            grep -Fxq "Signer #1 certificate SHA-256 digest: $CLOUDBOT_SIGNER_SHA256" "$work/signature.txt" &&
+            python3 scripts/delta.py create "$work/CloudBot.apk" CloudBot.apk "$delta" &&
+            [[ "$(stat -c %s "$delta")" -lt $(( $(stat -c %s CloudBot.apk) * 9 / 10 )) ]] &&
+            python3 scripts/delta.py apply "$work/CloudBot.apk" "$delta" "$work/rebuilt.apk" &&
+            cmp -s CloudBot.apk "$work/rebuilt.apk" &&
+            "$tools/apksigner" verify "$work/rebuilt.apk"; then
+            echo "Verified delta v0.1.$build -> $version: $(stat -c %s "$delta") bytes"
+        else
+            rm -f "$delta"
+            echo "::warning::No usable delta from v0.1.$build; full APK available."
+        fi
+        rm -rf "$work"
+    done
+    python3 scripts/delta.py manifest "$GITHUB_RUN_NUMBER" CloudBot.apk update-assets
+    shopt -s nullglob
+    assets=(CloudBot.apk update-assets/CloudBot-update.json update-assets/*.delta)
+    gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
         --title "CloudBot $version (test)" --prerelease \
         --notes "CI test APK. Build $GITHUB_RUN_NUMBER. Commit $GITHUB_SHA. SHA-256: $checksum. Permanent release signing. Certificate SHA-256: $CLOUDBOT_SIGNER_SHA256."
 fi
 # Confirm the published release contains the direct APK asset.
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,url > published-release.json
-jq -e '.isDraft == false and any(.assets[]; .name == "CloudBot.apk" and .size > 0)' published-release.json >/dev/null
+jq -e '.isDraft == false and any(.assets[]; .name == "CloudBot.apk" and .size > 0) and any(.assets[]; .name == "CloudBot-update.json" and .size > 0)' published-release.json >/dev/null
 jq -r '.url' published-release.json

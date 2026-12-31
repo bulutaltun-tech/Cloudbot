@@ -1,0 +1,9 @@
+# CloudBot delta updates
+
+The full signed APK remains unchanged in architecture and OpenCV packaging. CI creates direct binary patches from up to three previous releases using exact matching compressed ZIP payloads, preserving the target APK byte for byte (including its signing block and central directory). A delta is only published if below 90% of the full APK and round-trip comparison plus apksigner verification succeeds. CI creates CloudBot-update.json listing target hash, size, original signer, version, and per-base metadata. Failed delta generation retains full APK availability.
+
+The Android updater is explicitly user initiated from Settings, uses GitHub release metadata (including prereleases), checks exact installed base version/hash, streams the delta into a new APK, checks SHA-256, package name, version, and original signer for both installed and reconstructed APK, and offers user-confirmed PackageInstaller installation. No root or silent installation. If no compatible delta exists, choose the full APK; if applying a delta fails, explicitly choose the full APK.
+
+Repository privacy remains unchanged. A fine-grained GitHub token limited to this repository with Contents: Read may be entered inside the app; storage is session-only or explicitly encrypted using Android Keystore. No credential is bundled or sent to asset CDN redirects. Public releases can be checked anonymously. GitHub API asset redirects are HTTPS and limited to known GitHub asset hosts. Source APK files and patch downloads use app-private cache, not shared storage.
+
+The first release containing the updater must be installed once as a full APK; build 5 does not contain the updater. Future compatible releases can be updated in app. The CI delta round-trip validates actual signed release bytes; Android installation and networking still need a device test.

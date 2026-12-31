@@ -16,7 +16,8 @@ enum class ErrorCode(val id: String, val module: String, val description: String
     OVERLAY_FAILED("CB-OVER-001", "Kontrol paneli", "Kontrol paneli işlemi başarısız."),
     DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız."),
     KNOWLEDGE_FAILED("CB-KNOW-001", "Bilgi kataloğu", "Mekanik kataloğu okunamadı."),
-    REFERENCE_FAILED("CB-VIS-002", "Görsel kütüphane", "Görsel referans işlemi başarısız.")
+    REFERENCE_FAILED("CB-VIS-002", "Görsel kütüphane", "Görsel referans işlemi başarısız."),
+    UPDATE_FAILED("CB-UPD-001", "Güncelleme", "Güncelleme işlemi başarısız.")
 }
 
 data class ErrorEntry(val timeMillis: Long, val code: ErrorCode, val trace: String) {

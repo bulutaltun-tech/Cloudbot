@@ -22,9 +22,10 @@ import com.bulut.cloudbot.ui.CloudUi
 import com.bulut.cloudbot.ui.CloudTextStyle
 import com.bulut.cloudbot.ui.ThemeMode
 import com.bulut.cloudbot.vision.VisualReference
+import com.bulut.cloudbot.update.UpdatePhase
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var awaitingOverlay = false
@@ -36,6 +37,9 @@ class MainActivity : Activity() {
     private var pendingReference: VisualReference? = null
     private var referenceBusy = false
     private val cloudApp get() = application as CloudBotApplication
+    private val updateChanged: () -> Unit = {
+        if (resumed && !isFinishing && !isDestroyed && page == Page.UPDATE) render()
+    }
     private val errors get() = (application as CloudBotApplication).errors
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +63,7 @@ class MainActivity : Activity() {
             pendingReference = validReference(pendingModule,pendingTopic)
         }
         ui = CloudUi(this,dark)
+        cloudApp.updates.addListener(updateChanged)
         render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
@@ -93,6 +98,10 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         super.onPause()
+    }
+    override fun onDestroy() {
+        cloudApp.updates.removeListener(updateChanged)
+        super.onDestroy()
     }
     private fun navigate(destination: Page) {
         page = destination
@@ -151,6 +160,8 @@ class MainActivity : Activity() {
             renderKnowledge(shell)
         } else if (page == Page.VISUAL) {
             renderVisualLibrary(shell)
+        } else if (page == Page.UPDATE) {
+            renderUpdate(shell)
         } else if (page == Page.SETTINGS) {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
             val overlay = ui.card()
@@ -190,6 +201,12 @@ class MainActivity : Activity() {
                 })
             })
             ui.add(shell.body,appearance)
+            val updates = ui.card()
+            ui.add(updates,ui.setting("Güncellemeleri kontrol et","Delta",R.drawable.ic_info) {
+                navigate(Page.UPDATE)
+                if (cloudApp.updates.state.phase in setOf(UpdatePhase.IDLE,UpdatePhase.CURRENT,UpdatePhase.FAILURE)) cloudApp.updates.check()
+            })
+            ui.add(shell.body,updates)
             val diagnostics = ui.card()
             ui.add(diagnostics,ui.text("Tanılama",CloudTextStyle.SUBTITLE))
             ui.add(diagnostics,ui.setting("Hata günlüğü","Kayıtlar",R.drawable.ic_info) {
@@ -197,8 +214,8 @@ class MainActivity : Activity() {
             })
             ui.add(shell.body,diagnostics)
             val about=ui.card()
-            ui.add(about,ui.setting("Uygulama bilgisi","0.1.0",R.drawable.ic_info) {
-                ui.dialog("CloudBot 0.1.0","Ekran yakalama, görsel analiz ve yerel referans kütüphanesi altyapısı. Cihaz testi gereklidir.",emptyList())
+            ui.add(about,ui.setting("Uygulama bilgisi","0.1." + cloudApp.updates.currentBuild(),R.drawable.ic_info) {
+                ui.dialog("CloudBot 0.1." + cloudApp.updates.currentBuild(),"Ekran yakalama, görsel analiz ve yerel referans kütüphanesi altyapısı. Cihaz testi gereklidir.",emptyList())
             })
             ui.add(shell.body,about)
         } else {
@@ -353,6 +370,84 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun renderUpdate(shell: CloudUi.Shell) {
+        val updater = cloudApp.updates
+        val state = updater.state
+        ui.add(shell.body,ui.text("Güncelleme",CloudTextStyle.TITLE))
+        ui.add(shell.body,ui.text("Yüklü sürüm: 0.1." + updater.currentBuild(),CloudTextStyle.CAPTION))
+        val card = ui.card()
+        ui.add(card,ui.text(state.message,CloudTextStyle.SUBTITLE))
+        if (state.total > 0) {
+            val percent = (state.done*100/state.total).coerceIn(0,100)
+            ui.add(card,ui.text(percent.toString() + "% • " + sizeLabel(state.done) + " / " + sizeLabel(state.total)))
+        }
+        val offer = state.offer
+        if (offer != null) {
+            ui.add(card,ui.text("Yeni sürüm: 0.1." + offer.build,CloudTextStyle.CAPTION))
+            ui.add(card,ui.text("Tam APK: " + sizeLabel(offer.apk.size),CloudTextStyle.CAPTION))
+            offer.delta?.let { ui.add(card,ui.text("Delta: " + sizeLabel(it.asset.size),CloudTextStyle.CAPTION)) }
+        }
+        when (state.phase) {
+            UpdatePhase.OFFER, UpdatePhase.FAILURE -> {
+                if (offer != null) {
+                    if (offer.delta != null && state.phase == UpdatePhase.OFFER)
+                        ui.add(card,ui.button("Delta güncellemesini indir") { updater.download(false) })
+                    ui.add(card,ui.button("Tam APK indir",CloudKind.SECONDARY) { updater.download(true) })
+                }
+                ui.add(card,ui.button("Tekrar kontrol et",CloudKind.SECONDARY) { updater.check() })
+                ui.add(card,ui.button("GitHub erişim anahtarı",CloudKind.SECONDARY) { setUpdateCredential() })
+            }
+            UpdatePhase.IDLE, UpdatePhase.CURRENT -> {
+                ui.add(card,ui.button("Güncellemeleri kontrol et") { updater.check() })
+                ui.add(card,ui.button("GitHub erişim anahtarı",CloudKind.SECONDARY) { setUpdateCredential() })
+            }
+            UpdatePhase.READY -> ui.add(card,ui.button("Güncellemeyi kur") {
+                if (!updater.canInstall() && Build.VERSION.SDK_INT >= 26) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:" + packageName))) }
+                    catch (e: Exception) { reportActionFailure(ErrorCode.PERMISSION_FAILED,e) }
+                } else {
+                    CloudAccessService.stopSession()
+                    stopService(Intent(this,OverlayService::class.java))
+                    updater.install()
+                }
+            })
+            UpdatePhase.CONFIRM -> ui.add(card,ui.button("Android kurulumunu onayla") {
+                val confirmation = updater.confirmationIntent()
+                if (confirmation != null) {
+                    try { startActivity(confirmation) }
+                    catch (e: Exception) { reportActionFailure(ErrorCode.UPDATE_FAILED,e) }
+                }
+            })
+            else -> Unit
+        }
+        ui.add(shell.body,card)
+        if (state.phase in setOf(UpdatePhase.IDLE,UpdatePhase.CURRENT,UpdatePhase.OFFER,UpdatePhase.FAILURE)) {
+            ui.add(shell.body,ui.button("Kayıtlı GitHub anahtarını unut",CloudKind.SECONDARY) {
+                updater.credentials.clear()
+                render()
+            })
+            ui.add(shell.body,ui.button("GitHub Releases",CloudKind.SECONDARY) {
+                try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/bulutaltun-tech/Cloudbot/releases"))) }
+                catch (e: Exception) { reportActionFailure(ErrorCode.UPDATE_FAILED,e) }
+            })
+        }
+        ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
+    }
+
+    private fun setUpdateCredential() {
+        ui.updateCredentialDialog { token,remember ->
+            try {
+                cloudApp.updates.credentials.set(token,remember)
+                cloudApp.updates.check()
+            } catch (_: Exception) {
+                errors.record(ErrorCode.UPDATE_FAILED,IllegalStateException("Local update credential rejected"))
+                ui.dialog("Erişim anahtarı","Geçerli bir GitHub okuma anahtarı gir.",emptyList())
+            }
+        }
+    }
+    private fun sizeLabel(bytes: Long): String =
+        String.format(java.util.Locale.ROOT,"%.2f MB",bytes/1_000_000.0)
 
     private fun renderErrors(shell: CloudUi.Shell) {
         ui.add(shell.body,ui.text("Hata günlüğü",CloudTextStyle.TITLE))

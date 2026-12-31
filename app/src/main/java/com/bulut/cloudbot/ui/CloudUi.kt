@@ -183,6 +183,36 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         }
         activity.setContentView(shell.root); shell.root.requestApplyInsets()
     }
+    fun updateCredentialDialog(onSave: (String,Boolean) -> Unit) {
+        val d = Dialog(ctx)
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = card()
+        add(panel,text("GitHub erişimi",CloudTextStyle.SUBTITLE))
+        add(panel,text("Yalnız Cloudbot deposu için Contents: Read erişimine sahip fine-grained token. Anahtarı sohbet veya günlükte paylaşma.",CloudTextStyle.CAPTION))
+        val field = input("GitHub okuma anahtarı").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            if (Build.VERSION.SDK_INT >= 26) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+        add(panel,field)
+        add(panel,button("Yalnız bu oturumda kullan",CloudKind.SECONDARY) {
+            val value = field.text.toString()
+            field.text.clear()
+            d.dismiss()
+            onSave(value,false)
+        })
+        add(panel,button("Bu cihazda şifreli hatırla",CloudKind.SECONDARY) {
+            val value = field.text.toString()
+            field.text.clear()
+            d.dismiss()
+            onSave(value,true)
+        })
+        add(panel,button("İptal",CloudKind.SECONDARY) { field.text.clear(); d.dismiss() })
+        d.setContentView(ScrollView(ctx).apply { addView(panel) })
+        d.window?.setBackgroundDrawableResource(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        d.show()
+        d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
+    }
+
     fun dialog(title: String, details: String, options: List<Pair<String, () -> Unit>>) {
         val d = Dialog(ctx)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)

@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Strict UI gate
         run: python3 scripts/check_theme_gate.py
+      - name: Binary delta round-trip tests
+        run: python3 scripts/test_delta.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
