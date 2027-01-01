@@ -6,3 +6,5 @@ Parallel OpenCV, OCR and YOLO provide bounded candidate observations; the world 
 - Untaught or changed scenes wait rather than guessing. A picker or result that does not match memory stops the session without repeat input.
 - Old model weights/partials in the known app-private directory are removed at startup. Old performance counters migrate; visual references, harvest/behavior stores, inventory, update credentials and catalog are untouched.
 - YOLO candidates never authorize gestures alone. Device tests are needed for scene matching, OCR, thermal behavior, timing and full task completion.
+
+The obsolete two-image rule editor and disconnected DecisionEngine were removed. Existing visual references and taught task/harvest memories remain; the only automated task runner is the reflex runner.

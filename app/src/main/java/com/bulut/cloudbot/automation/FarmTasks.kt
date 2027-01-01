@@ -3,35 +3,35 @@ package com.bulut.cloudbot.automation
 import android.content.Context
 import java.util.Locale
 
-/** A user-selected task is narrower than the model's broad goal enum. */
-enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val instruction:String,val cues:List<String> = emptyList()) {
-    HARVEST("Tarım","Olgun ekinleri hasat et",FarmGoal.HARVEST,"Harvest a single ripe field crop"),
-    PLANT("Tarım","Boş tarlaları ek",FarmGoal.PLANT,"Plant a visible empty field",listOf("field","seed","crop")),
-    ORCHARD("Tarım","Ağaçlardan meyve topla",FarmGoal.COLLECT,"Collect ripe fruit from a visible tree",listOf("tree","orchard")),
-    BUSH("Tarım","Çalılardan meyve topla",FarmGoal.COLLECT,"Collect ripe fruit from a visible bush",listOf("bush")),
-    FEED("Hayvancılık","Çiftlik hayvanlarını besle",FarmGoal.FEED,"Feed a farm animal, not a pet",listOf("cow","chicken","sheep","pig","goat","farm animal","feed trough")),
-    ANIMAL_COLLECT("Hayvancılık","Hayvansal ürünleri topla",FarmGoal.COLLECT,"Collect a visible farm animal product",listOf("cow","chicken","sheep","pig","goat","milk","egg","wool","bacon")),
-    PET_FEED("Hayvancılık","Evcil hayvanları besle",FarmGoal.FEED,"Feed a visible pet",listOf("pet","dog","cat","horse","rabbit","donkey","puppy","kitten")),
-    FEED_MILL("Hayvancılık","Yem üret",FarmGoal.PRODUCE,"Produce animal feed at a feed mill",listOf("feed mill","animal feed")),
-    MACHINE_COLLECT("Üretim","Makinelerden ürün topla",FarmGoal.COLLECT,"Collect a finished product from a production machine",listOf("machine","production","bakery","oven","mill")),
-    PRODUCE("Üretim","Üretim başlat",FarmGoal.PRODUCE,"Start a visible machine recipe other than animal feed",listOf("machine","recipe","production","bakery","oven")),
-    QUEUE("Üretim","Üretim sırasını doldur",FarmGoal.PRODUCE,"Fill an existing free production queue slot without buying slots",listOf("queue","slot")),
-    TRUCK("Ticaret ve sevkiyat","Kamyon siparişlerini tamamla",FarmGoal.ORDER,"Complete a visible truck order, not a boat crate",listOf("truck")),
-    BOAT_CRATE("Ticaret ve sevkiyat","Gemi kasalarını doldur",FarmGoal.ORDER,"Fill a visible boat crate; do not send the boat",listOf("boat crate","ship crate","boat box","cargo crate")),
-    BOAT_SEND("Ticaret ve sevkiyat","Gemiyi gönder",FarmGoal.ORDER,"Send a ready boat only",listOf("send boat","send ship","depart boat","boat departure")),
-    SHOP("Ticaret ve sevkiyat","Yol kenarı dükkânında satış yap",FarmGoal.SELL,"Sell in a visible roadside shop, not to visitors",listOf("roadside","shop")),
-    VISITOR_SELL("Ticaret ve sevkiyat","Ziyaretçilere ürün sat",FarmGoal.SELL,"Sell to a visible farm visitor, not the shop",listOf("visitor")),
-    FISH("Balıkçılık","Balık tut",FarmGoal.FISH,"Fish at a visible fishing spot",listOf("fish","fishing","lure")),
-    LURE("Balıkçılık","Olta yemi üret",FarmGoal.PRODUCE,"Make a fishing lure at the lure workbench",listOf("lure","tackle")),
-    LOBSTER("Balıkçılık","Istakoz topla",FarmGoal.COLLECT,"Collect a ready lobster",listOf("lobster")),
-    DUCK("Balıkçılık","Ördek tüyü topla",FarmGoal.COLLECT,"Collect a ready duck feather",listOf("duck","feather")),
-    TOWN_ARRIVE("Kasaba","Ziyaretçileri karşıla",FarmGoal.TOWN,"Receive a visible train visitor",listOf("train","station","arrive")),
-    TOWN_SERVE("Kasaba","Ziyaretçilere hizmet et",FarmGoal.TOWN,"Serve a visible town visitor in a building",listOf("serve","town building","service")),
-    TOWN_REWARD("Kasaba","Kasaba ödüllerini topla",FarmGoal.TOWN,"Collect completed town visitor rewards",listOf("town reward","visitor reward")),
-    DERBY("Etkinlikler","Derbi görevlerini yap",FarmGoal.EVENT,"Handle visible derby tasks",listOf("derby")),
-    EVENT("Etkinlikler","Etkinlik görevlerini yap",FarmGoal.EVENT,"Handle a visible non-derby event",listOf("event")),
-    FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,"Claim an explicitly free visible reward without spending currency",listOf("free reward","free gift")),
-    STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,"Inspect the visible barn or silo stock screen without buying, selling or deleting",listOf("barn","silo","stock"));
+/** A user-selected task is narrower than a broad goal category. */
+enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val cues:List<String> = emptyList()) {
+    HARVEST("Tarım","Olgun ekinleri hasat et",FarmGoal.HARVEST),
+    PLANT("Tarım","Boş tarlaları ek",FarmGoal.PLANT,listOf("field","seed","crop")),
+    ORCHARD("Tarım","Ağaçlardan meyve topla",FarmGoal.COLLECT,listOf("tree","orchard")),
+    BUSH("Tarım","Çalılardan meyve topla",FarmGoal.COLLECT,listOf("bush")),
+    FEED("Hayvancılık","Çiftlik hayvanlarını besle",FarmGoal.FEED,listOf("cow","chicken","sheep","pig","goat","farm animal","feed trough")),
+    ANIMAL_COLLECT("Hayvancılık","Hayvansal ürünleri topla",FarmGoal.COLLECT,listOf("cow","chicken","sheep","pig","goat","milk","egg","wool","bacon")),
+    PET_FEED("Hayvancılık","Evcil hayvanları besle",FarmGoal.FEED,listOf("pet","dog","cat","horse","rabbit","donkey","puppy","kitten")),
+    FEED_MILL("Hayvancılık","Yem üret",FarmGoal.PRODUCE,listOf("feed mill","animal feed")),
+    MACHINE_COLLECT("Üretim","Makinelerden ürün topla",FarmGoal.COLLECT,listOf("machine","production","bakery","oven","mill")),
+    PRODUCE("Üretim","Üretim başlat",FarmGoal.PRODUCE,listOf("machine","recipe","production","bakery","oven")),
+    QUEUE("Üretim","Üretim sırasını doldur",FarmGoal.PRODUCE,listOf("queue","slot")),
+    TRUCK("Ticaret ve sevkiyat","Kamyon siparişlerini tamamla",FarmGoal.ORDER,listOf("truck")),
+    BOAT_CRATE("Ticaret ve sevkiyat","Gemi kasalarını doldur",FarmGoal.ORDER,listOf("boat crate","ship crate","boat box","cargo crate")),
+    BOAT_SEND("Ticaret ve sevkiyat","Gemiyi gönder",FarmGoal.ORDER,listOf("send boat","send ship","depart boat","boat departure")),
+    SHOP("Ticaret ve sevkiyat","Yol kenarı dükkânında satış yap",FarmGoal.SELL,listOf("roadside","shop")),
+    VISITOR_SELL("Ticaret ve sevkiyat","Ziyaretçilere ürün sat",FarmGoal.SELL,listOf("visitor")),
+    FISH("Balıkçılık","Balık tut",FarmGoal.FISH,listOf("fish","fishing","lure")),
+    LURE("Balıkçılık","Olta yemi üret",FarmGoal.PRODUCE,listOf("lure","tackle")),
+    LOBSTER("Balıkçılık","Istakoz topla",FarmGoal.COLLECT,listOf("lobster")),
+    DUCK("Balıkçılık","Ördek tüyü topla",FarmGoal.COLLECT,listOf("duck","feather")),
+    TOWN_ARRIVE("Kasaba","Ziyaretçileri karşıla",FarmGoal.TOWN,listOf("train","station","arrive")),
+    TOWN_SERVE("Kasaba","Ziyaretçilere hizmet et",FarmGoal.TOWN,listOf("serve","town building","service")),
+    TOWN_REWARD("Kasaba","Kasaba ödüllerini topla",FarmGoal.TOWN,listOf("town reward","visitor reward")),
+    DERBY("Etkinlikler","Derbi görevlerini yap",FarmGoal.EVENT,listOf("derby")),
+    EVENT("Etkinlikler","Etkinlik görevlerini yap",FarmGoal.EVENT,listOf("event")),
+    FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,listOf("free reward","free gift")),
+    STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,listOf("barn","silo","stock"));
 }
 
 internal object TaskPolicy {
