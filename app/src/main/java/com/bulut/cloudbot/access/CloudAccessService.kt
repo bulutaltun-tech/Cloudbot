@@ -43,9 +43,23 @@ import com.bulut.cloudbot.diagnostics.ErrorCode
 /** Local gesture transport. Android alone binds this service after explicit user permission. */
 class CloudAccessService : AccessibilityService() {
     companion object {
-        private var service: CloudAccessService? = null
+        @Volatile private var service: CloudAccessService? = null
         private val listeners = mutableSetOf<() -> Unit>()
+        @Volatile private var lastLifecycle="NOT_CONNECTED"
         val connected: Boolean get() = service != null
+        fun status(context:Context):String {
+            val name=android.content.ComponentName(context,CloudAccessService::class.java)
+            val enabled=runCatching {
+                android.provider.Settings.Secure.getString(context.contentResolver,android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                    .orEmpty().split(':').any { android.content.ComponentName.unflattenFromString(it)==name }
+            }.getOrDefault(false)
+            return when {
+                connected && enabled -> "Bağlı • ${lastLifecycle}"
+                connected -> "Bağlı, sistem izin durumu değişiyor"
+                enabled -> "İzin açık, Android servisi bağlı değil • ${lastLifecycle}. İzni kapatıp aç ve oyunda yeniden Başlat."
+                else -> "İzin kapalı • ${lastLifecycle}"
+            }
+        }
         val targetPackage: String? get() = service?.target
         fun addListener(listener: () -> Unit) { listeners.add(listener) }
         fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
@@ -130,10 +144,15 @@ class CloudAccessService : AccessibilityService() {
     private data class WindowSnapshot(val id: Int, val bounds: Rect, val screen: Rect,
                                       val rotation: Int, val mode: CaptureMode)
 
+    private fun lifecycle(reason:String) {
+        lastLifecycle=reason
+        journal.recordAgent("ACCESS_LIFE","reason=$reason busy=$busy targetBound=${target!=null}")
+    }
     override fun onServiceConnected() {
         super.onServiceConnected()
         end()
         service = this
+        lifecycle("CONNECTED")
         notifyListeners()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -144,20 +163,24 @@ class CloudAccessService : AccessibilityService() {
             val active = foregroundPackage()
             // The non-focusable CloudBot panel itself is not a new automation target.
             if (!allowed(currentTarget) || (active != null && active != packageName && active != currentTarget)) {
+                lifecycle("TARGET_CHANGED")
                 end()
                 notifyListeners()
             }
         }
     }
     override fun onInterrupt() {
+        lifecycle("INTERRUPTED")
         end()
         notifyListeners()
     }
     override fun onUnbind(intent: Intent?): Boolean {
+        lifecycle("UNBOUND")
         disconnect()
         return super.onUnbind(intent)
     }
     override fun onDestroy() {
+        lifecycle("DESTROYED")
         disconnect()
         if (vision.isInitialized()) vision.value.close()
         super.onDestroy()
@@ -191,12 +214,13 @@ class CloudAccessService : AccessibilityService() {
     }
 
     private fun begin(): Boolean {
-        if (Looper.myLooper() != Looper.getMainLooper() || busy || target != null) return false
-        val pkg = foregroundPackage() ?: return false
-        if (!allowed(pkg)) return false
+        if (Looper.myLooper() != Looper.getMainLooper() || busy || target != null) { lifecycle("BEGIN_BLOCKED");return false }
+        val pkg = foregroundPackage() ?: run { lifecycle("ROOT_UNAVAILABLE");return false }
+        if (!allowed(pkg)) { lifecycle("TARGET_BLOCKED");return false }
         target = pkg
         paused = false
         epoch++
+        lifecycle("SESSION_STARTED")
         return true
     }
     private fun resume(): Boolean {
@@ -246,22 +270,37 @@ class CloudAccessService : AccessibilityService() {
                 .addStroke(GestureDescription.StrokeDescription(path,0,spec.durationMs)).build()
             val token = epoch
             busy = true
+            var finished=false
+            fun finish(ok:Boolean) {
+                if(finished) return
+                finished=true;busy=false
+                deliver(result,ok && token==epoch && service===this)
+            }
+            val timeout=Runnable {
+                if(!finished) {
+                    lifecycle("GESTURE_TIMEOUT")
+                    end()
+                    finish(false)
+                    notifyListeners()
+                }
+            }
             val accepted = dispatchGesture(gesture,object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: GestureDescription) {
-                    busy = false
-                    deliver(result,token == epoch && service === this@CloudAccessService)
+                    main.removeCallbacks(timeout)
+                    finish(true)
                 }
                 override fun onCancelled(gestureDescription: GestureDescription) {
-                    busy = false
-                    if (token == epoch && service === this@CloudAccessService)
+                    main.removeCallbacks(timeout)
+                    if(!finished && token == epoch && service === this@CloudAccessService)
                         journal.record(ErrorCode.GESTURE_FAILED,IllegalStateException("Gesture cancelled by Android"))
-                    deliver(result,false)
+                    finish(false)
                 }
             },main)
             if (!accepted) {
-                busy = false
+                finished=true;busy=false
+                lifecycle("GESTURE_REJECTED")
                 journal.record(ErrorCode.GESTURE_FAILED,IllegalStateException("Gesture rejected by Android"))
-            }
+            } else main.postDelayed(timeout,2500)
             accepted
         } catch (e: Exception) {
             busy = false

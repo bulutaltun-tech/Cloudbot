@@ -123,6 +123,7 @@ class OverlayService : Service() {
     private fun toggleTask() {
         if (taskRunner.running) { taskRunner.stop(); return }
         if (controls.state != AutomationControls.State.RUNNING || testingCapture || testingVision) return
+        if ((application as CloudBotApplication).tasks.selected().isEmpty()) { openPage("tasks");return }
         safelyShow(false)
         if (!closing) taskRunner.start()
     }
@@ -234,7 +235,7 @@ class OverlayService : Service() {
             sceneStatus, { testScene() },
             debugEnabled, { debugEnabled = !debugEnabled; safelyShow(true) },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            taskRunner.running,taskStatus,{ toggleTask() })
+            taskRunner.running,taskStatus,{ toggleTask() },{ openPage("tasks") })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -592,6 +593,9 @@ class OverlayService : Service() {
     }
 
     private fun performControl(startAgent: Boolean = false, action: () -> Boolean) {
+        if(startAgent && (application as CloudBotApplication).tasks.selected().isEmpty()) {
+            openPage("tasks");return
+        }
         taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null

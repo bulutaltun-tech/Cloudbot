@@ -71,6 +71,12 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         background = shape(palette.surface, CloudTokens.radiusButton, true)
         minHeight = dp(CloudSize.NORMAL.height); setPadding(dp(12),dp(8),dp(12),dp(8))
     }
+    fun check(label:String,checked:Boolean,changed:(Boolean)->Unit) = android.widget.CheckBox(ctx).apply {
+        text=label;isChecked=checked;setTextColor(palette.text)
+        buttonTintList=ColorStateList.valueOf(palette.primary)
+        minHeight=dp(48)
+        setOnCheckedChangeListener { _,value -> changed(value) }
+    }
     fun divider() = View(ctx).apply { setBackgroundColor(palette.border); layoutParams = LinearLayout.LayoutParams(-1,dp(1)) }
     fun add(parent: LinearLayout, child: View, gap: Int = CloudTokens.spacing) {
         parent.addView(child, LinearLayout.LayoutParams(-1,-2).apply { topMargin = if (parent.childCount == 0) 0 else dp(gap) })
@@ -108,7 +114,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    ocrStatus: String?, ocr: () -> Unit,
                    sceneStatus: String?, scene: () -> Unit,
                    debugEnabled: Boolean, debugToggle: () -> Unit,
-                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit): View {
+                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit, manageTasks: () -> Unit): View {
         val panel = card()
         val header = row()
         header.addView(icon(R.drawable.ic_wheat, palette.primary))
@@ -131,6 +137,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         controls.addView(control("Durdur",CloudKind.DANGER,canStop,stop),
             LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
         add(panel,controls,CloudTokens.smallSpacing)
+        add(panel,button("Görev yönetimi",CloudKind.SECONDARY,CloudSize.SMALL,manageTasks),CloudTokens.smallSpacing)
         add(panel,control("Ekranı test et",CloudKind.SECONDARY,captureEnabled,capture),CloudTokens.smallSpacing)
         if (captureStatus != null) add(panel,text(captureStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("OpenCV testi",CloudKind.SECONDARY,visionEnabled,vision),CloudTokens.smallSpacing)

@@ -30,6 +30,7 @@ class CloudBotApplication : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if(::errors.isInitialized) errors.recordAgent("RESOURCE","reason=TRIM_MEMORY level=$level")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
             referencesDelegate.isInitialized()) visualReferences.clearCache()
     }
@@ -38,6 +39,8 @@ class CloudBotApplication : Application() {
         try { FarmCatalog.load(this) }
         catch (e: Exception) { errors.record(ErrorCode.KNOWLEDGE_FAILED,e); null }
     }
+
+    val tasks by lazy { com.bulut.cloudbot.automation.TaskStore(this) }
 
     val inventory by lazy { com.bulut.cloudbot.knowledge.InventoryStore(this) }
 
@@ -64,6 +67,18 @@ class CloudBotApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         errors = ErrorJournal(this)
+        if(android.os.Build.VERSION.SDK_INT>=30) Thread({
+            runCatching {
+                val manager=getSystemService(android.app.ActivityManager::class.java) ?: return@runCatching
+                val prefs=getSharedPreferences("process_exit_diagnostics",MODE_PRIVATE)
+                val seen=prefs.getLong("last_exit",0)
+                val exits=manager.getHistoricalProcessExitReasons(packageName,0,8).filter { it.timestamp>seen }
+                exits.sortedBy { it.timestamp }.forEach {
+                    errors.recordAgent("PROCESS_EXIT","reason=${it.reason} timestamp=${it.timestamp} status=${it.status} pssKB=${it.pss} rssKB=${it.rss}")
+                }
+                if(exits.isNotEmpty()) prefs.edit().putLong("last_exit",exits.maxOf { it.timestamp }).apply()
+            }
+        },"cloudbot-exit-diagnostics").start()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {

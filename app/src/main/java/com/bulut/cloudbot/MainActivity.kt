@@ -27,7 +27,7 @@ import com.bulut.cloudbot.update.UpdatePhase
 import com.bulut.cloudbot.download.TransferService
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, QWEN }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, QWEN, TASKS }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var startupRecovery = false
@@ -58,6 +58,7 @@ class MainActivity : Activity() {
         page = savedInstanceState?.getString("page")
             ?.let { runCatching { Page.valueOf(it) }.getOrNull() } ?: when (intent.getStringExtra(OverlayService.EXTRA_PAGE)) {
                 "settings" -> Page.SETTINGS
+                "tasks" -> Page.TASKS
                 "errors" -> Page.ERRORS
                 "qwen" -> Page.QWEN
                 "update" -> Page.UPDATE
@@ -88,9 +89,11 @@ class MainActivity : Activity() {
         outState.putBoolean("notificationPending",notificationPending)
         super.onSaveInstanceState(outState)
     }
+    private val accessChanged:()->Unit = { if(resumed && !startupRecovery && page==Page.SETTINGS) render() }
     override fun onResume() {
         super.onResume()
         resumed = true
+        CloudAccessService.addListener(accessChanged)
         if (startupRecovery) return
         // Opening or returning to the app must never start the overlay by itself.
         // Only resume a panel request explicitly initiated before a permission screen.
@@ -109,6 +112,7 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         resumed = false
+        CloudAccessService.removeListener(accessChanged)
         super.onPause()
     }
     override fun onStop() {
@@ -248,6 +252,35 @@ class MainActivity : Activity() {
             renderQwen(shell)
         } else if (page == Page.UPDATE) {
             renderUpdate(shell)
+        } else if (page == Page.TASKS) {
+            val store=cloudApp.tasks
+            val selected=store.selected().toMutableSet()
+            ui.add(shell.body,ui.text("Görev yönetimi",CloudTextStyle.TITLE))
+            ui.add(shell.body,ui.text("Yalnızca işaretlediğin görevler çalışır. Kaydet ve oyunda Başlat."))
+            val count=ui.text("Seçili: ${selected.size}",CloudTextStyle.CAPTION)
+            ui.add(shell.body,count)
+            val boxes=mutableMapOf<com.bulut.cloudbot.automation.FarmTask,android.widget.CheckBox>()
+            ui.add(shell.body,ui.button("Tümünü seç",CloudKind.SECONDARY) { boxes.values.forEach { it.isChecked=true } })
+            ui.add(shell.body,ui.button("Seçimleri temizle",CloudKind.SECONDARY) { boxes.values.forEach { it.isChecked=false } })
+            for((group,tasks) in com.bulut.cloudbot.automation.FarmTask.entries.groupBy { it.group }) {
+                val card=ui.card()
+                ui.add(card,ui.text(group,CloudTextStyle.SUBTITLE))
+                for(task in tasks) {
+                    val check=ui.check(task.title,task in selected) { checked ->
+                        if(checked) selected.add(task) else selected.remove(task)
+                        count.text="Seçili: ${selected.size}"
+                    }
+                    boxes[task]=check
+                    ui.add(card,check,CloudTokens.smallSpacing)
+                    val progress=store.progress(task)
+                    if(progress.stage!=com.bulut.cloudbot.automation.TaskStage.READY)
+                        ui.add(card,ui.text("Son aşama: ${progress.stage.name}",CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+                }
+                ui.add(shell.body,card)
+            }
+            ui.add(shell.body,ui.button("Görevleri kaydet") {
+                store.saveSelection(selected);navigate(Page.SETTINGS)
+            })
         } else if (page == Page.SETTINGS) {
             ui.add(shell.body, ui.text("Ayarlar",CloudTextStyle.TITLE))
             val overlay = ui.card()
@@ -265,7 +298,7 @@ class MainActivity : Activity() {
             ui.add(shell.body,overlay)
             val access = ui.card()
             ui.add(access,ui.text("Erişilebilirlik servisi",CloudTextStyle.SUBTITLE))
-            ui.add(access,ui.text(if (CloudAccessService.connected) "Bağlı" else "İzin gerekli veya servis henüz bağlı değil",CloudTextStyle.CAPTION))
+            ui.add(access,ui.text(CloudAccessService.status(this),CloudTextStyle.CAPTION))
             ui.add(access,ui.text("Dokunma izni yalnızca Android ayarlarından verilir. Başlat, açık uygulamaya bir oturum bağlar; hiçbir görev kendiliğinden başlamaz."))
             ui.add(access,ui.button("Erişilebilirlik ayarları",CloudKind.SECONDARY) {
                 try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -273,6 +306,7 @@ class MainActivity : Activity() {
             })
             ui.add(access,ui.button("Durumu yenile",CloudKind.SECONDARY) { render() })
             ui.add(shell.body,access)
+            ui.add(shell.body,ui.button("Görev yönetimi • ${cloudApp.tasks.selected().size} seçili",CloudKind.SECONDARY) { navigate(Page.TASKS) })
             val knowledge = ui.card()
             ui.add(knowledge,ui.setting("Oyun bilgi kataloğu","Mekanikler",R.drawable.ic_info) {
                 navigate(Page.KNOWLEDGE)

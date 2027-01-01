@@ -36,12 +36,24 @@ class ErrorJournal(context: Context) {
         false
     }
 
+    private val traceWorker=java.util.concurrent.ThreadPoolExecutor(1,1,20,java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.ArrayBlockingQueue<Runnable>(128),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
+        .apply { allowCoreThreadTimeOut(true) }
+    private val traceGeneration=java.util.concurrent.atomic.AtomicLong()
     /** Only internal stage/reason tags and numeric measurements; never raw prompts, responses or screenshots. */
+    internal fun recordAgent(phase:String,detail:String):Boolean = try {
+        val generation=traceGeneration.get()
+        val time=System.currentTimeMillis()
+        traceWorker.execute { writeAgent(phase,detail,time,generation) }
+        true
+    } catch(_:Exception) { false }
+
     @Synchronized
-    internal fun recordAgent(phase:String, detail:String): Boolean = try {
+    private fun writeAgent(phase:String, detail:String,time:Long,generation:Long): Boolean = try {
+        require(generation==traceGeneration.get())
         require(phase.matches(Regex("[A-Z_]{1,40}")))
         val safe=detail.take(600).replace(Regex("[^A-Za-z0-9_=.,:; +/()\\[\\]-]"),"_")
-        val entry=ErrorEntry(System.currentTimeMillis(),ErrorCode.AGENT_TRACE,"$phase: $safe",build)
+        val entry=ErrorEntry(time,ErrorCode.AGENT_TRACE,"$phase: $safe",build)
         write(bounded(listOf(entry)+read()))
         true
     } catch (_: Exception) { false }
@@ -68,6 +80,8 @@ class ErrorJournal(context: Context) {
 
     @Synchronized
     fun clear(): Boolean = try {
+        traceGeneration.incrementAndGet()
+        traceWorker.queue.clear()
         write(emptyList())
         true
     } catch (_: Exception) {
