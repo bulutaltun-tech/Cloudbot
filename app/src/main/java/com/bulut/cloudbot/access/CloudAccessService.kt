@@ -224,13 +224,23 @@ class CloudAccessService : AccessibilityService() {
 
     @Suppress("DEPRECATION")
     private fun send(spec: GestureSpec, expectedPackage: String, result: (Boolean) -> Unit): Boolean {
-        if (Looper.myLooper() != Looper.getMainLooper() || service !== this ||
-            paused || busy || analyzing || pendingCapture != null || target != expectedPackage || !allowed(expectedPackage) ||
-            foregroundPackage() != expectedPackage) return false
+        val denied=when {
+            Looper.myLooper() != Looper.getMainLooper() -> "WRONG_THREAD"
+            service !== this -> "DISCONNECTED"
+            paused -> "PAUSED"
+            busy -> "GESTURE_BUSY"
+            analyzing -> "VISION_BUSY"
+            pendingCapture != null -> "CAPTURE_PENDING"
+            target != expectedPackage -> "TARGET_CHANGED"
+            !allowed(expectedPackage) -> "TARGET_BLOCKED"
+            foregroundPackage() != expectedPackage -> "FOREGROUND_CHANGED"
+            else -> null
+        }
+        if(denied!=null) { journal.recordAgent("ACCESS", "reason=$denied");return false }
         return try {
             val size = Point()
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealSize(size)
-            if (!spec.valid(size.x,size.y)) return false
+            if (!spec.valid(size.x,size.y)) { journal.recordAgent("ACCESS","reason=INVALID_DISPLAY_COORDINATE");return false }
             val path = Path().apply { moveTo(spec.x,spec.y); lineTo(spec.endX,spec.endY) }
             val gesture = GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path,0,spec.durationMs)).build()

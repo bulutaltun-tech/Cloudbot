@@ -3,6 +3,8 @@ package com.bulut.cloudbot.automation
 import com.bulut.cloudbot.capture.CaptureGeometry
 import com.bulut.cloudbot.access.GestureSpec
 import org.json.JSONObject
+import org.json.JSONArray
+import org.json.JSONTokener
 import kotlin.math.abs
 
 /** No arbitrary commands; Qwen must produce a bounded visual plan. */
@@ -32,56 +34,105 @@ data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val 
         val b=destination?.screen(g) ?: return null
         return GestureSpec.drag(a.first,a.second,b.first,b.second)
     }
-    /** The planner's coordinates are never trusted. Re-ground the named target on each frame. */
-    fun ground(text:String):AgentPlan? {
-        val j=obj(text) ?: return null
-        if(j.optBoolean("missing",false)) return null
-        fun read(name:String):AgentBox? {
-            val a=j.optJSONArray(name) ?: return null
-            if(a.length()!=4) return null
-            val n=(0..3).map { a.opt(it)?.toString()?.toIntOrNull() ?: return null }
-            return AgentBox(n[0],n[1],n[2],n[3]).takeIf { it.valid() }
+    /** Re-ground the named target independently. Accept only an unambiguous bounded box. */
+    fun ground(text:String):AgentPlan? = groundDetailed(text).plan
+    fun groundDetailed(text:String):GroundResult {
+        val value=jsonValue(text) ?: return GroundResult(GroundState.INVALID_JSON)
+        val j=singleTarget(value) ?: return GroundResult(GroundState.AMBIGUOUS)
+        if(j.has("missing")) {
+            if(j.opt("missing")==true) return GroundResult(GroundState.MISSING)
+            if(j.opt("missing")!=false) return GroundResult(GroundState.INVALID_JSON)
         }
-        val source=read("bbox_2d") ?: return null
-        val dest=if(gesture=="DRAG") read("destination") ?: return null else null
-        if(dest!=null && abs(source.x-dest.x)+abs(source.y-dest.y)<35) return null
-        return copy(box=source,destination=dest)
+        if((j.has("safe") && j.opt("safe")!=true) || (j.has("ambiguous") && j.opt("ambiguous")!=false) ||
+            Regex("(?i)\\b(buy|purchase|diamond|gem|premium|payment|real.money|spend|cash)\\b").containsMatchIn(j.optString("label")))
+            return GroundResult(GroundState.UNSAFE)
+        val source=readBox(j,"bbox_2d","box","bbox","source")
+        if(source.state!=GroundState.OK) return source
+        val box=source.box!!
+        val dest=if(gesture=="DRAG") readBox(j,"destination","destination_bbox_2d") else null
+        if(dest!=null && dest.state!=GroundState.OK) return GroundResult(dest.state,box=box)
+        if(gesture=="TAP" && listOf("destination","destination_bbox_2d").any { j.has(it) && !j.isNull(it) })
+            return GroundResult(GroundState.AMBIGUOUS,box=box)
+        val end=dest?.box
+        if(end!=null && abs(box.x-end.x)+abs(box.y-end.y)<35) return GroundResult(GroundState.DRAG_TOO_SHORT,box=box,destination=end)
+        return GroundResult(GroundState.OK,copy(box=box,destination=end),box,end)
     }
     companion object {
-        fun obj(text:String):JSONObject? { return runCatching {
+        internal fun jsonValue(text:String):Any? = runCatching {
             val clean=text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            if(!clean.startsWith("{") || !clean.endsWith("}")) return null
-            JSONObject(clean)
-        }.getOrNull() }
-        fun parse(text:String,requireBox:Boolean=true):AgentPlan? { return runCatching {
-            val j=obj(text) ?: return null
-            val goal=FarmGoal.valueOf(j.getString("goal"))
-            if(goal==FarmGoal.WAIT) return AgentPlan(goal,"WAIT",null,null,"","","")
-            if(j.opt("safe")!=true) return null
-            val gesture=j.getString("gesture")
-            if(gesture !in listOf("TAP","DRAG")) return null
-            fun read(name:String):AgentBox? {
-                val a=j.optJSONArray(name) ?: return null
-                if(a.length()!=4) return null
-                val n=(0..3).map { a.get(it).toString().toIntOrNull() ?: return null }
-                return AgentBox(n[0],n[1],n[2],n[3]).takeIf { it.valid() }
+            if(clean.length>8000 || !(clean.startsWith("{") || clean.startsWith("["))) return null
+            val tokener=JSONTokener(clean)
+            val value=tokener.nextValue()
+            if(tokener.nextClean()!='\u0000') return null
+            value
+        }.getOrNull()
+        fun obj(text:String):JSONObject? = jsonValue(text) as? JSONObject
+        private fun singleTarget(value:Any):JSONObject? {
+            if(value is JSONArray) return if(value.length()==1) value.optJSONObject(0) else null
+            val root=value as? JSONObject ?: return null
+            val containers=listOf("objects","detections","targets","boxes").filter { root.has(it) }
+            if(containers.isEmpty()) return root
+            if(containers.size!=1 || listOf("bbox_2d","box","bbox","source","destination","destination_bbox_2d","missing").any { root.has(it) }) return null
+            val list=root.optJSONArray(containers.single()) ?: return null
+            return if(list.length()==1) list.optJSONObject(0) else null
+        }
+        private fun readBox(j:JSONObject,vararg names:String):GroundResult {
+            val keys=names.filter { j.has(it) && !j.isNull(it) }
+            if(keys.isEmpty()) return GroundResult(GroundState.NO_BOX)
+            if(keys.size!=1) return GroundResult(GroundState.AMBIGUOUS)
+            val v=j.opt(keys.single())
+            val arr=if(v is JSONObject) {
+                val inside=listOf("bbox_2d","box","bbox").filter { v.has(it) }
+                if(inside.size!=1 || v.opt("missing")==true) return GroundResult(GroundState.AMBIGUOUS)
+                v.optJSONArray(inside.single())
+            } else v as? JSONArray
+            if(arr==null || arr.length()!=4) return GroundResult(GroundState.INVALID_BOX)
+            val n=(0..3).map {
+                val value=arr.opt(it)
+                val number=when(value) {
+                    is Number -> value.toDouble()
+                    is String -> value.toDoubleOrNull()
+                    else -> null
+                } ?: return GroundResult(GroundState.INVALID_BOX)
+                if(!number.isFinite() || number !in 0.0..1000.0 || number%1.0!=0.0)
+                    return GroundResult(GroundState.INVALID_BOX)
+                number.toInt()
             }
-            val box=read("box")
-            val dst=if(gesture=="DRAG") read("destination") else null
-            if(requireBox && (box==null || (gesture=="DRAG" && dst==null))) return null
-            if(requireBox && dst!=null && box!=null && abs(box.x-dst.x)+abs(box.y-dst.y)<35) return null
+            val box=AgentBox(n[0],n[1],n[2],n[3])
+            return GroundResult(if(box.valid()) GroundState.OK else GroundState.BOX_OUTSIDE_LIMITS,box=box)
+        }
+        fun parse(text:String,requireBox:Boolean=true):AgentPlan? = parseDetailed(text,requireBox).plan
+        fun parseDetailed(text:String,requireBox:Boolean=true):PlanResult {
+            val j=obj(text) ?: return PlanResult(PlanState.INVALID_JSON)
+            val goal=runCatching { FarmGoal.valueOf(j.optString("goal")) }.getOrNull() ?: return PlanResult(PlanState.UNKNOWN_GOAL)
+            if(goal==FarmGoal.WAIT) return PlanResult(PlanState.WAIT,AgentPlan(goal,"WAIT",null,null,"","",""))
+            if(j.opt("safe")!=true) return PlanResult(PlanState.UNSAFE)
+            val gesture=j.optString("gesture")
+            if(gesture !in listOf("TAP","DRAG")) return PlanResult(PlanState.INVALID_GESTURE)
+            val box=readBox(j,"box").takeIf { it.state==GroundState.OK }?.box
+            val dst=if(gesture=="DRAG") readBox(j,"destination").takeIf { it.state==GroundState.OK }?.box else null
+            if(requireBox && (box==null || (gesture=="DRAG" && dst==null))) return PlanResult(PlanState.INVALID_BOX)
+            if(requireBox && dst!=null && box!=null && abs(box.x-dst.x)+abs(box.y-dst.y)<35) return PlanResult(PlanState.INVALID_BOX)
             val item=j.optString("item")
-            if(item.isNotEmpty() && !item.matches(Regex("[a-z][a-z0-9_]{0,80}"))) return null
-            val evidence=j.getString("evidence").trim()
-            val expected=j.getString("expected").trim()
-            if(evidence.length !in 4..180 || expected.length !in 4..180) return null
+            if(item.isNotEmpty() && !item.matches(Regex("[a-z][a-z0-9_]{0,80}"))) return PlanResult(PlanState.INVALID_ITEM)
+            val evidence=j.optString("evidence").trim()
+            val expected=j.optString("expected").trim()
             val vague=setOf("visible target","visible result","target","result","object","success","unknown","none","action","state change","observable state change")
-            if(evidence.lowercase(java.util.Locale.ROOT) in vague || expected.lowercase(java.util.Locale.ROOT) in vague) return null
-            // Never convert a proposed purchase, premium-currency or external action to a gesture.
-            if(Regex("(?i)\\b(buy|purchase|diamond|gem|premium|payment|real.money|spend|cash)\\b").containsMatchIn(evidence+" "+expected)) return null
             val destText=j.optString("destinationEvidence").trim()
-            if(gesture=="DRAG" && (destText.length !in 4..180 || destText.lowercase(java.util.Locale.ROOT) in vague)) return null
-            AgentPlan(goal,gesture,box,dst,item,evidence,expected,destText)
-        }.getOrNull() }
+            val texts=listOf(evidence,expected)+(if(gesture=="DRAG") listOf(destText) else emptyList())
+            if(texts.any { it.length !in 4..180 || it.lowercase(java.util.Locale.ROOT) in vague })
+                return PlanResult(PlanState.INVALID_EVIDENCE)
+            // Fixed restrictions cover source, expected result AND drag destination.
+            if(Regex("(?i)\\b(buy|purchase|diamond|gem|premium|payment|real.money|spend|cash)\\b").containsMatchIn(texts.joinToString(" ")))
+                return PlanResult(PlanState.UNSAFE)
+            return PlanResult(PlanState.OK,AgentPlan(goal,gesture,box,dst,item,evidence,expected,destText))
+        }
+
     }
 }
+
+enum class GroundState { OK, INVALID_JSON, AMBIGUOUS, MISSING, UNSAFE, NO_BOX, INVALID_BOX, BOX_OUTSIDE_LIMITS, DRAG_TOO_SHORT }
+data class GroundResult(val state:GroundState,val plan:AgentPlan?=null,val box:AgentBox?=null,val destination:AgentBox?=null)
+
+enum class PlanState { OK, WAIT, INVALID_JSON, UNKNOWN_GOAL, UNSAFE, INVALID_GESTURE, INVALID_BOX, INVALID_ITEM, INVALID_EVIDENCE }
+data class PlanResult(val state:PlanState,val plan:AgentPlan?=null)

@@ -21,18 +21,30 @@ class ErrorJournal(context: Context) {
     }
 
     companion object {
-        const val MAX_ENTRIES = 60
+        const val MAX_ERRORS = 60
+        const val MAX_AGENT_ENTRIES = 40
+        const val MAX_ENTRIES = MAX_ERRORS + MAX_AGENT_ENTRIES
     }
 
     @Synchronized
     fun record(code: ErrorCode, error: Throwable? = null): Boolean = try {
         val entry = ErrorEntry(System.currentTimeMillis(), code, ErrorTrace.from(error), build)
-        write((listOf(entry) + read()).take(MAX_ENTRIES))
+        write(bounded(listOf(entry) + read()))
         true
     } catch (_: Exception) {
         // Diagnostics must not cause a second exception or log private data elsewhere.
         false
     }
+
+    /** Only internal stage/reason tags and numeric measurements; never raw prompts, responses or screenshots. */
+    @Synchronized
+    internal fun recordAgent(phase:String, detail:String): Boolean = try {
+        require(phase.matches(Regex("[A-Z_]{1,40}")) && detail.length<=600 &&
+            detail.matches(Regex("[A-Za-z0-9_=.,:; +/()\\[\\]-]*")))
+        val entry=ErrorEntry(System.currentTimeMillis(),ErrorCode.AGENT_TRACE,"$phase: $detail",build)
+        write(bounded(listOf(entry)+read()))
+        true
+    } catch (_: Exception) { false }
 
     @Synchronized
     fun read(): List<ErrorEntry> {
@@ -61,6 +73,11 @@ class ErrorJournal(context: Context) {
     } catch (_: Exception) {
         false
     }
+
+    // Preserve the original 60-error capacity; traces have their own bounded quota.
+    private fun bounded(entries: List<ErrorEntry>): List<ErrorEntry> =
+        (entries.filter { it.code!=ErrorCode.AGENT_TRACE }.take(MAX_ERRORS)+
+            entries.filter { it.code==ErrorCode.AGENT_TRACE }.take(MAX_AGENT_ENTRIES)).sortedByDescending { it.timeMillis }
 
     private fun write(entries: List<ErrorEntry>) {
         val array = JSONArray()

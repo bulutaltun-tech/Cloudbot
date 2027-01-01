@@ -14,6 +14,7 @@ enum class ErrorCode(val id: String, val module: String, val description: String
     VISION_FAILED("CB-VIS-001", "Görüntü analizi", "Görüntü analizi başarısız."),
     GESTURE_FAILED("CB-GEST-001", "Dokunma motoru", "Dokunma işlemi başarısız."),
     OVERLAY_FAILED("CB-OVER-001", "Kontrol paneli", "Kontrol paneli işlemi başarısız."),
+    AGENT_TRACE("CB-AI-TRACE", "Qwen ajanı", "Karar ve eylem denetim kaydı."),
     DECISION_FAILED("CB-DEC-001", "Karar motoru", "Karar işlemi başarısız."),
     KNOWLEDGE_FAILED("CB-KNOW-001", "Bilgi kataloğu", "Mekanik kataloğu okunamadı."),
     REFERENCE_FAILED("CB-VIS-002", "Görsel kütüphane", "Görsel referans işlemi başarısız."),
