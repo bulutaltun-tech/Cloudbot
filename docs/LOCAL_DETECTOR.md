@@ -1,0 +1,17 @@
+# CloudBot offline detector (experimental, not packaged yet)
+
+No Roboflow model weights or game artwork are included. Public dataset pages are not a grant to redistribute checkpoints or game imagery. Obtain written weight / dataset rights and retain attribution and change notices. Review the training framework's license (including Ultralytics model license) before packaging. Do not bundle a COCO model as a Hay Day model.
+
+## Model contract
+
+Place verified `model.onnx` and `manifest.json` in `app/src/main/assets/detector/`. The app runs the detector only when the manifest exists; an invalid bundle stops safely. No manifest is committed deliberately. The manifest has `input_size: 640`, `format: "yolo_raw_v1"`, `source`, `license`, `sha256` (lowercase SHA-256 of the ONNX file), and `labels` (exact ordered output classes). Input is float32 RGB NCHW [1,3,640,640], letterbox with padding 114, values 0..1. Output is float32 [1,4+classes,8400], raw xywh pixel boxes and class probabilities, no NMS. Fixed-size ONNX, QDQ INT8 internals allowed only with float input/output; TFLite and QNN not implemented by this patch. Max model file 32 MiB. Include `tool_foice`, `empty_field`, `unsafe_ui` plus `mature_crop` or crop-specific `ripe_<catalog_id>` labels. Generic mature crop requires existing user-approved crop reference identity. Crop-specific identity still requires user visual approval. `unsafe_ui` must be trained with purchase/premium, blocking popup, and other unsafe scenes; the absence of a detection alone is not proof of safety. Validate it before deployment. A generic 74-class catalog model by itself does not satisfy the harvest contract.
+
+Candidates for authorized training: https://universe.roboflow.com/hayday-wokkd/hayday-rjayt (v44 general), https://universe.roboflow.com/20-dzkmd/hayday-detection (crop stages/tools), https://universe.roboflow.com/test-almoo/hay-day-model-by-robert-sklji (broad ontology). Harmonize labels; split by distinct screenshot sessions before augmentation; add authorized unsafe and negative frames; do not treat unlabelled objects as confirmed absent. Train nano detector, export FP32 first, compare outputs with QDQ INT8 using representative local frames. Use exact labels from the trained checkpoint, do not hand-edit their order. Check real model license, provenance and SHA256 before adding files.
+
+## Execution
+
+With a valid detector bundle, harvest uses detector + approved visual references, two scenes, fresh-pixel/geometry/overlay checks, a single newly appeared sickle, and positive empty-field evidence after drag. No Qwen planning, grounding, or verification on that path. Other tasks retain existing behavior. Without a detector bundle legacy behavior remains and logs explicitly show that the local model is absent. No changes to signing, catalogue, delta, or accessibility capture limits.
+
+## Tests before release
+
+Unit-test output shape, coordinate mapping and reject behavior (`YoloOutputTest`). Run `:app:testDebugUnitTest :app:lintRelease :app:assembleRelease` in CI. On RedMagic Android 16, use real authorized held-out frames including 100+ distinct screenshots, compare FP32 and INT8 precision/recall, record p50/p95 detector and end-to-end stage times separately, validate overlay and foreground cancellation, no incorrect gestures, no duplicate harvest when no empty evidence, RAM/thermal over a sustained session. Target detector p95 <=100ms CPU; this is a goal, not a measured result. Test model loading and actual harvest on-device before merging/releasing a bundled checkpoint.
