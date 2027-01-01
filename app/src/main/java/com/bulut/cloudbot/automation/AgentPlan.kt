@@ -136,11 +136,11 @@ data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val 
             val item=if(itemValue==null || j.isNull("item")) "" else (itemValue as? String)?.trim() ?: return PlanResult(PlanState.INVALID_ITEM,itemForm="NON_STRING")
             if(item.length>100 || item.any { it.isISOControl() }) return PlanResult(PlanState.INVALID_ITEM,itemForm="INVALID_LENGTH",itemChars=item.length)
             val itemForm=if(item.isEmpty()) "EMPTY" else if(item.matches(Regex("[a-z][a-z0-9_]{0,80}"))) "ID" else "ALIAS"
-            val evidence=j.optString("evidence").trim()
-            val originalExpected=j.optString("expected").trim()
+            val evidence=(j.opt("evidence") as? String)?.trim() ?: return PlanResult(PlanState.INVALID_EVIDENCE)
+            val originalExpected=(j.opt("expected") as? String)?.trim() ?: return PlanResult(PlanState.INVALID_EVIDENCE)
             val expected=if(goal==FarmGoal.HARVEST && gesture=="TAP") "Harvest tool picker appears near selected ripe tile" else originalExpected
             val vague=setOf("visible target","visible result","target","result","object","success","unknown","none","action","state change","observable state change")
-            val destText=j.optString("destinationEvidence").trim()
+            val destText=if(gesture=="DRAG") (j.opt("destinationEvidence") as? String)?.trim() ?: return PlanResult(PlanState.INVALID_EVIDENCE) else ""
             val texts=listOf(evidence,expected)+(if(gesture=="DRAG") listOf(destText) else emptyList())
             if(texts.any { it.length !in 4..180 || it.lowercase(java.util.Locale.ROOT) in vague })
                 return PlanResult(PlanState.INVALID_EVIDENCE)

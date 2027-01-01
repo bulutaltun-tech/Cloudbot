@@ -1,5 +1,7 @@
 package com.bulut.cloudbot.vision
 
+import org.json.JSONObject
+
 import com.bulut.cloudbot.download.ResumableFile
 import com.bulut.cloudbot.download.TransferControl
 import com.bulut.cloudbot.download.TransferPaused
@@ -153,7 +155,7 @@ class QwenVision(context: Context, private val journal: ErrorJournal) {
         }
         return true
     }
-    fun infer(images: List<Bitmap>,prompt: String,maxTokens:Int=200,done: (String?)->Unit): Boolean {
+    fun infer(images: List<Bitmap>,prompt: String,maxTokens:Int=200,schema:JSONObject?=null,done: (String?)->Unit): Boolean {
         val local=resident ?: return false
         if(!agentRunning || cancelled || !local.alive || !safe() ||
             !inferring.compareAndSet(false,true)) return false
@@ -163,7 +165,7 @@ class QwenVision(context: Context, private val journal: ErrorJournal) {
         catch(e: OutOfMemoryError) { copies.forEach { it.recycle() };inferring.set(false);journal.record(ErrorCode.QWEN_FAILED,e);return false }
         worker.execute {
             var output: String?=null
-            try { checkCancelled();check(safe());output=local.infer(copies,prompt,maxTokens);checkCancelled();check(safe()) }
+            try { checkCancelled();check(safe());output=local.infer(copies,prompt,maxTokens,schema);checkCancelled();check(safe()) }
             catch(e: Exception) { output=null;if(!cancelled) journal.record(ErrorCode.QWEN_FAILED,e) }
             catch(e: OutOfMemoryError) { output=null;journal.record(ErrorCode.QWEN_FAILED,e) }
             finally { copies.forEach { it.recycle() };inferring.set(false); main.post { done(output) } }

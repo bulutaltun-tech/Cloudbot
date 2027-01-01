@@ -125,4 +125,25 @@ class AgentPlanTest {
         assertFalse(WheatCue.supports(IntArray(25){0x5eaf37}))
         assertFalse(WheatCue.supports(IntArray(25){0xdedede}))
     }
+    @Test fun schemaConstrainedPlanningAndTextTypes() {
+        val schema=AgentResponseSchema.plan()
+        assertEquals("object",schema.getString("type"))
+        assertEquals("string",schema.getJSONObject("properties").getJSONObject("evidence").getString("type"))
+        assertFalse(schema.getBoolean("additionalProperties"))
+        val valid="""{"goal":"HARVEST","safe":true,"gesture":"TAP","item":"wheat","evidence":"a yellow wheat crop in the center of the field","expected":"open tool picker","region":"TOP_CENTER"}"""
+        assertEquals(PlanState.OK,AgentPlan.parseDetailed(valid,false).state)
+        assertEquals(PlanState.INVALID_EVIDENCE,AgentPlan.parseDetailed(valid.replace("\"a yellow wheat crop in the center of the field\"","{\"target\":\"wheat\"}"),false).state)
+    }
+    @Test fun modelSelectedRegionRefinementMapsBothObservations() {
+        val window=AgentRegion.TOP_CENTER.window()
+        val first=tap.groundDetailed("""{"bbox_2d":[354,554,454,700]}""",window.pixels(1024,463)).plan!!
+        val refined=TargetWindow.around(first.box!!)!!
+        assertEquals(TargetWindow(352,127,572,377),refined)
+        val raw="""{"bbox_2d":[484,585,688,845]}"""
+        val a=tap.groundDetailed(raw,refined.pixels(1024,463)).plan!!
+        val b=tap.groundDetailed(raw,refined.pixels(1024,463)).plan!!
+        assertTrue(a.agrees(b))
+        assertTrue(a.box!!.x in 470.0..490.0)
+        assertNotNull(a.spec(CaptureGeometry(0,0,1024,463,1024,463)))
+    }
 }
