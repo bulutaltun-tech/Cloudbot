@@ -84,4 +84,45 @@ class AgentPlanTest {
         assertEquals(PlanState.UNSAFE,AgentPlan.parseDetailed(unsafe,false).state)
         assertEquals(PlanState.WAIT,AgentPlan.parseDetailed("""{"goal":"WAIT"}""",false).state)
     }
+    @Test fun catalogAliasesAndHarvestStep() {
+        val aliases=AgentCatalogAliases(listOf(CatalogAlias("wheat",listOf("Wheat","Wheat crop")),CatalogAlias("corn",listOf("Corn")),CatalogAlias("shared1",listOf("Shared")),CatalogAlias("shared2",listOf("Shared"))))
+        assertEquals("wheat",aliases.resolve("Wheat Crop"))
+        assertEquals("wheat",aliases.resolve(" WHEAT "))
+        assertNull(aliases.resolve("wheat invented"))
+        assertNull(aliases.resolve("Shared"))
+        val p=AgentPlan.parseDetailed("""{"goal":"Harvest","safe":true,"gesture":"tap","item":"Wheat Crop","evidence":"ripe wheat tile","expected":"crop harvested","region":"MID_LEFT"}""",false).plan!!
+        assertEquals(FarmGoal.HARVEST,p.goal)
+        assertEquals("Wheat Crop",p.item)
+        assertEquals(AgentRegion.MID_LEFT,p.region)
+        assertTrue(p.expected.contains("tool picker"))
+        assertEquals(PlanState.INVALID_ITEM,AgentPlan.parseDetailed("""{"goal":"HARVEST","safe":true,"gesture":"TAP","item":42,"evidence":"ripe wheat","expected":"crop harvested"}""",false).state)
+    }
+    @Test fun wholeFarmRejectedButFocusedCoordinatesMapBack() {
+        val full=tap.groundDetailed("""{"bbox_2d":[0,0,1000,1000]}""")
+        assertEquals("TOO_LARGE",full.detail)
+        assertNull(full.plan)
+        assertEquals("[0.0,0.0,1000.0,1000.0]",full.rawSource)
+        assertNull(TargetWindow.around(AgentBox(0,0,1000,1000)))
+        val window=TargetWindow(170,240,430,550)
+        val crop=window.pixels(1024,463)
+        val raw="""{"bbox_2d":[454,38,854,582]}"""
+        val focused=tap.groundDetailed(raw,crop)
+        assertEquals(GroundState.OK,focused.state)
+        assertNotNull(focused.plan?.spec(CaptureGeometry(0,0,1024,463,1024,463)))
+        assertTrue(focused.box!!.x in 330.0..350.0)
+        assertNull(tap.groundDetailed("""{"bbox_2d":[0,0,1000,1000]}""",crop).plan)
+        assertNull(drag.groundDetailed(raw,crop).plan)
+        val outside=tap.groundDetailed("""{"bbox_2d":[-12,100,1050,200]}""")
+        assertEquals("OUT_OF_RANGE",outside.detail)
+        assertEquals("[-12.0,100.0,1050.0,200.0]",outside.rawSource)
+    }
+    @Test fun smallTargetPhysicalSizeAndWheatEvidence() {
+        val small=AgentBox(100,200,108,208)
+        assertTrue(small.valid())
+        assertNull(small.screen(CaptureGeometry(0,0,1000,500,1000,500)))
+        assertNotNull(small.screen(CaptureGeometry(0,0,3000,1500,3000,1500)))
+        assertTrue(WheatCue.supports(IntArray(25){0xffcf32}))
+        assertFalse(WheatCue.supports(IntArray(25){0x5eaf37}))
+        assertFalse(WheatCue.supports(IntArray(25){0xdedede}))
+    }
 }

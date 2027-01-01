@@ -22,7 +22,7 @@ class ErrorJournal(context: Context) {
 
     companion object {
         const val MAX_ERRORS = 60
-        const val MAX_AGENT_ENTRIES = 40
+        const val MAX_AGENT_ENTRIES = 80
         const val MAX_ENTRIES = MAX_ERRORS + MAX_AGENT_ENTRIES
     }
 
@@ -39,9 +39,9 @@ class ErrorJournal(context: Context) {
     /** Only internal stage/reason tags and numeric measurements; never raw prompts, responses or screenshots. */
     @Synchronized
     internal fun recordAgent(phase:String, detail:String): Boolean = try {
-        require(phase.matches(Regex("[A-Z_]{1,40}")) && detail.length<=600 &&
-            detail.matches(Regex("[A-Za-z0-9_=.,:; +/()\\[\\]-]*")))
-        val entry=ErrorEntry(System.currentTimeMillis(),ErrorCode.AGENT_TRACE,"$phase: $detail",build)
+        require(phase.matches(Regex("[A-Z_]{1,40}")))
+        val safe=detail.take(600).replace(Regex("[^A-Za-z0-9_=.,:; +/()\\[\\]-]"),"_")
+        val entry=ErrorEntry(System.currentTimeMillis(),ErrorCode.AGENT_TRACE,"$phase: $safe",build)
         write(bounded(listOf(entry)+read()))
         true
     } catch (_: Exception) { false }

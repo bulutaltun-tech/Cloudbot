@@ -106,7 +106,7 @@ class OverlayService : Service() {
     private val taskRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
-            if (expanded || closing || view == null || !view.isAttachedToWindow || !view.isShown) false
+            if (closing || view == null || !view.isAttachedToWindow || !view.isShown) false
             else {
                 val location = IntArray(2)
                 view.getLocationOnScreen(location)

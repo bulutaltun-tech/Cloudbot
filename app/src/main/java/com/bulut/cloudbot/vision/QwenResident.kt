@@ -52,7 +52,7 @@ internal class QwenResident(private val context: Context, private val model: Fil
         error("Model yükleme zaman aşımı.")
     }
 
-    fun infer(images: List<Bitmap>,prompt: String): String {
+    fun infer(images: List<Bitmap>,prompt: String,maxTokens:Int=200): String {
         check(alive && images.size in 1..2 && prompt.length<=7000)
         val content=JSONArray()
         for(image in images) {
@@ -66,7 +66,7 @@ internal class QwenResident(private val context: Context, private val model: Fil
         }
         content.put(JSONObject().put("type","text").put("text",prompt))
         val body=JSONObject().put("messages",JSONArray().put(JSONObject().put("role","user").put("content",content)))
-            .put("response_format",JSONObject().put("type","json_object")).put("temperature",0).put("top_k",1).put("max_tokens",200).put("stream",false).put("cache_prompt",false)
+            .put("response_format",JSONObject().put("type","json_object")).put("temperature",0).put("top_k",1).put("max_tokens",maxTokens.coerceIn(32,200)).put("stream",false).put("cache_prompt",false)
         val result=JSONObject(request("/v1/chat/completions",body.toString(),180000))
         val contentText=result.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
         check(contentText.isNotBlank() && contentText.length<=8000)
