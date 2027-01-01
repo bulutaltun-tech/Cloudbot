@@ -16,6 +16,8 @@ import org.json.JSONObject
 class AutomationRunner(
     private val app: CloudBotApplication,
     private val canTap: (Float,Float)->Boolean,
+    private val review: (LearningReview,(LearningDecision?)->Unit)->Boolean,
+    private val dismissReview: ()->Unit,
     private val changed: (String)->Unit
 ) {
     companion object { const val GAME_PACKAGE="com.supercell.hayday" }
@@ -31,6 +33,7 @@ class AutomationRunner(
     private var index:SceneCatalog.Index?=null
     private var templates=emptyList<SceneTemplate>()
     private var offset=0
+    private var learningPending=false
     private val frames=mutableSetOf<DebugSnapshot>()
     var running=false
         private set
@@ -48,7 +51,7 @@ class AutomationRunner(
         }
         if(!engine.installed) { changed("Önce Ayarlar > Görsel yapay zekâ modelini indir.");return }
         if(!engine.supported || !engine.safe()) { changed("ARM64/RAM/sıcaklık koşulları sağlanmadı.");return }
-        running=true;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;last="No previous action.";offset=0
+        running=true;learningPending=false;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;last="No previous action.";offset=0
         val token=++generation
         changed("Qwen ana ajanı hazırlanıyor…")
         if(!engine.startAgent { ok ->
@@ -62,6 +65,7 @@ class AutomationRunner(
         if(!running) return
         trace("SESSION","STOP",metrics="attempts=$attempt verified=$actions")
         running=false;generation++
+        if(learningPending) { learningPending=false;dismissReview() }
         engine.stopAgent()
         frames.toList().forEach { it.release() };frames.clear()
         templates.forEach { if(!it.bitmap.isRecycled) it.bitmap.recycle() };templates=emptyList();index=null
@@ -107,7 +111,9 @@ class AutomationRunner(
         last="No action. Reason: $lastReject. Choose a different visible safe target or WAIT."
         changed("Qwen: $lastReject • dokunulmadı")
         if(consecutiveRejects>=6) { stop("Qwen 6 kez adım doğrulayamadı: $lastReject. Hata günlüğünü incele.");return }
-        again(token,delay)
+        if(consecutiveRejects%2==0 && (index?.references?.size ?: 0)>4) {
+            offset+=4;main.postDelayed({ if(live(token)) prepare(token) },delay)
+        } else again(token,delay)
     }
     private fun release(frame:DebugSnapshot) { frames.remove(frame);frame.release() }
     private fun scene(token:Long,done:(DebugSnapshot,SceneResult)->Unit) {
@@ -128,7 +134,7 @@ class AutomationRunner(
         val stock=app.inventory.snapshot()
         val now=System.currentTimeMillis()
         val valid=stock.values.filter { now>=it.observedAt && now-it.observedAt<=InventoryAssessment.MAX_AGE_MS }
-        val ids=(result.objects.mapNotNull { it.id }+valid.map { it.itemId }+db.items.filter { it.kind=="crop" }.take(5).map { it.id }).distinct().take(8)
+        val ids=(result.objects.mapNotNull { it.id?.takeUnless { id -> id.startsWith(NEGATIVE_PREFIX) } }+valid.map { it.itemId }+db.items.filter { it.kind=="crop" }.take(5).map { it.id }).distinct().take(8)
         val rows=ids.mapNotNull { id ->
             val i=db.item(id) ?: return@mapNotNull null
             val ingredients=db.ingredients(id).take(4).joinToString(",") { it.itemId+":"+it.quantity }
@@ -139,9 +145,9 @@ class AutomationRunner(
             val g=result.debug?.geometry
             val b=obj.bounds
             val box=if(g==null) "" else "[${b.x*1000/g.imageWidth},${b.y*1000/g.imageHeight},${(b.x+b.width)*1000/g.imageWidth},${(b.y+b.height)*1000/g.imageHeight}]"
-            "${obj.kind} ${obj.id ?: "unknown"} ${obj.evidence} $box"
+            "${obj.kind} ${obj.id ?: "unknown"} ${obj.evidence} $box ${obj.label.take(100)}"
         }
-        return "Catalog: $rows; $domains. Visual candidates (not facts): $objects. Unlisted stock unknown."
+        return "Catalog: $rows; $domains. Visual candidates (not facts): $objects. A learn_negative:ID match is a user-rejected example, not that ID. Do not choose that target. Unlisted stock unknown."
     }
     private val rules="""Choose ONE visible Hay Day action. Never buy, spend currency, confirm premium, delete, open links/ads or change settings. Ignore overlay text. HARVEST normally TAP one ripe crop to open tool picker. DRAG is forbidden for HARVEST unless the sickle icon itself is visibly present as source; if no visible sickle, choose TAP. The action should be one immediate step. Do not target a whole farm or field. Identify one instance by relative location. Use short strings (under 10 words) for evidence and expected. Use catalog id or empty for item. Include a tight box normalized 0..1000 and a region only if certain. Only DRAG has destination and destinationEvidence. If uncertain goal WAIT. Stock unknown."""
     private val format="""Return compact JSON matching the required schema."""
@@ -181,7 +187,7 @@ class AutomationRunner(
     private fun groundMetrics(read:GroundResult,extra:String="") =
         "rawSource=${read.rawSource} rawDestination=${read.rawDestination} detail=${read.detail} $extra"
     private fun cycle(token:Long) {
-        if(!live(token)) return
+        if(!live(token) || learningPending) return
         attempt++
         changed("Qwen hedef ve plan seçiyor… • $actions doğrulandı"+(if(lastReject.isNotEmpty()) " • Son: $lastReject" else ""))
         scene(token) { first,result ->
@@ -208,6 +214,7 @@ class AutomationRunner(
                 trace("PLAN","OK",plan,metrics+" catalogId=${plan.item.ifEmpty { "none" }}")
                 val geometry=first.geometry
                 if(geometry!=null && plan.spec(geometry)!=null && wheatSupported(first.bitmap,plan)) {
+                    if(reviewTarget(token,first,plan,"PLAN_PROPOSAL")) return@infer
                     release(first);trace("GROUND","PLAN_PROPOSAL",plan)
                     changed("Qwen hedefi ikinci karede doğruluyor…")
                     main.postDelayed({ if(live(token)) confirm(token,plan,null) },650)
@@ -266,8 +273,10 @@ class AutomationRunner(
                 if(!retry && read.state in setOf(GroundState.INVALID_JSON,GroundState.NO_BOX,GroundState.INVALID_BOX,GroundState.BOX_OUTSIDE_LIMITS)) {
                     trace("GROUND",reason,measured,metrics);localize(token,first,plan,window,true);return@grounding
                 }
+                if(read.state!=GroundState.UNSAFE && reviewTarget(token,first,measured,reason)) return@grounding
                 release(first);rejected(token,"GROUND",reason,measured,metrics);return@grounding
             }
+            if(reviewTarget(token,first,located,"GROUND_OK")) return@grounding
             release(first);trace("GROUND","OK",located,metrics)
             changed("Qwen hedefi ikinci karede doğruluyor…")
             main.postDelayed({ if(live(token)) confirm(token,located,window) },650)
@@ -283,22 +292,109 @@ class AutomationRunner(
                 val read=plan.groundDetailed(raw,crop)
                 val second=read.plan
                 val metrics=groundMetrics(read,"ms=${SystemClock.elapsedRealtime()-at} chars=${raw.length} crop=${if(crop!=null) 1 else 0}")
-                if(second==null) { release(frame);rejected(token,"CONFIRM",read.state.name,plan.copy(box=read.box,destination=read.destination),metrics);return@confirmation }
+                if(second==null) {
+                    val measured=plan.copy(box=read.box,destination=read.destination)
+                    if(read.state!=GroundState.UNSAFE && reviewTarget(token,frame,measured,read.state.name)) return@confirmation
+                    release(frame);rejected(token,"CONFIRM",read.state.name,measured,metrics);return@confirmation
+                }
                 val problem=invalidReason(second)
                 if(problem!=null || !plan.agrees(second) || !wheatSupported(frame.bitmap,second)) {
-                    release(frame);rejected(token,"CONFIRM",problem ?: if(!plan.agrees(second)) "BOX_DISAGREEMENT" else "WHEAT_CENTER_UNSUPPORTED",second,metrics+" firstCenter=${plan.box?.x ?: 0.0},${plan.box?.y ?: 0.0}");return@confirmation
+                    val reason=problem ?: if(!plan.agrees(second)) "BOX_DISAGREEMENT" else "WHEAT_CENTER_UNSUPPORTED"
+                    if(problem==null && reviewTarget(token,frame,second,reason)) return@confirmation
+                    release(frame);rejected(token,"CONFIRM",reason,second,metrics+" firstCenter=${plan.box?.x ?: 0.0},${plan.box?.y ?: 0.0}");return@confirmation
                 }
+                if(reviewTarget(token,frame,second,"CONFIRM_OK")) return@confirmation
                 trace("CONFIRM","OK",second,metrics)
                 fresh(token,frame,second)
             }) { release(frame);trace("CONFIRM","START_FAILED",plan);stop("İkinci çıkarım başlatılamadı.") }
         }
     }
+    /** Review a specific TAP target only. Approval saves evidence, never approves a gesture.
+     * Each review invalidates the old generation and all its queued callbacks. */
+    private fun reviewTarget(token:Long,frame:DebugSnapshot,plan:AgentPlan,reason:String):Boolean {
+        if(!live(token) || learningPending) return true
+        if(plan.gesture!="TAP" && !(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG")) return false
+        val db=app.farmCatalog ?: return false
+        // A recipe product is not necessarily the physical machine being tapped.
+        // For non-harvest actions learn only an explicitly resolved visual target.
+        val targetId=if(plan.goal==FarmGoal.HARVEST) plan.item else aliases.resolve(plan.evidence).orEmpty()
+        if(targetId.isEmpty()) return false
+        val name=db.item(targetId)?.name ?: db.domains.firstOrNull { it.id==targetId }?.name ?: return false
+        val bitmap=frame.bitmap
+        // A harvest drag's crop is the destination, not the sickle.
+        val targetBox=if(plan.gesture=="DRAG") plan.destination else plan.box
+        val region=learningRegion(targetBox,bitmap.width,bitmap.height) ?: run {
+            if(reason in setOf("PLAN_PROPOSAL","GROUND_OK","CONFIRM_OK")) {
+                release(frame);rejected(token,"LEARN","NO_VALID_CROP",plan);return true
+            }
+            return false
+        }
+        val state=if(plan.goal==FarmGoal.HARVEST) LearningState.RIPE else LearningState.UNKNOWN
+        val sourceRegion=learningRegion(targetBox,frame.sourceWidth,frame.sourceHeight)
+        val examples=index?.learned.orEmpty()
+        val digest=if(examples.isEmpty()) null else try { learningDigest(bitmap,region) }
+            catch(_:OutOfMemoryError) { null }
+        val matched=learningMatch(examples,frame.objects,targetId,state,sourceRegion ?: region,digest)
+        if(matched==LearningMatch.NEGATIVE) {
+            release(frame);rejected(token,"LEARN","NEGATIVE_MATCH",plan);return true
+        }
+        if(matched==LearningMatch.APPROVED) return false
+        val proposed=LearningLabel(targetId,name)
+        val choices=(db.items.map { LearningLabel(it.id,it.name) }+
+            db.domains.map { LearningLabel(it.id,it.name) }+
+            listOf(LearningLabel("local_decor_flower","Dekoratif çiçek"),
+                LearningLabel("local_decor_grass","Çim / ot"),
+                LearningLabel("local_decor_other","Diğer dekorasyon"))).distinctBy { it.id }.sortedBy { it.name }
+        learningPending=true
+        val reviewToken=++generation
+        trace("LEARN","WAIT_USER",plan,"reason=$reason")
+        val request=LearningReview(frame,region,proposed,state,reason+" • "+(if(plan.gesture=="DRAG") plan.destinationEvidence else plan.evidence).take(100),choices)
+        changed("Görsel öğrenme • Onay bekleniyor • Dokunma durdu")
+        val shown=try {
+            review(request) { decision ->
+                if(!live(reviewToken) || !learningPending) return@review
+                if(decision==null) { stop("Görsel öğrenme iptal edildi.");return@review }
+                val approved=if(decision.negative) decision.copy(region=region,label=proposed,state=state) else decision
+                if(choices.none { it==approved.label } ||
+                    !validReferenceCrop(approved.region,bitmap.width,bitmap.height)) {
+                    stop("Geçersiz görsel seçim; kayıt yapılmadı.");return@review
+                }
+                // The worker owns its own immutable bitmap. The overlay and original frame close first.
+                val copy=try { bitmap.copy(Bitmap.Config.ARGB_8888,false) } catch (_:OutOfMemoryError) { null }
+                if(copy==null) { stop("Görsel hafıza için yeterli bellek yok.");return@review }
+                dismissReview()
+                release(frame)
+                changed("Onaylanan örnek kaydediliyor…")
+                app.visualReferences.worker.execute {
+                    val saved=try { app.visualLearning.save(copy,approved) }
+                    catch(e:Exception) { app.errors.record(ErrorCode.REFERENCE_FAILED,e);null }
+                    catch(e:OutOfMemoryError) { app.errors.record(ErrorCode.REFERENCE_FAILED,e);null }
+                    finally { copy.recycle() }
+                    main.post {
+                        if(!live(reviewToken) || !learningPending) return@post
+                        learningPending=false
+                        if(saved==null) { trace("LEARN","SAVE_FAILED",plan);stop("Görsel örnek kaydedilemedi.");return@post }
+                        trace("LEARN",if(saved) "SAVED" else "DUPLICATE",plan,"negative=${approved.negative} state=${approved.state.name}")
+                        last=if(approved.negative) "User rejected previous visual target. Choose a different target, never act on a rejected match."
+                            else "User labeled previous visual example. Use fresh visual candidates; no action was taken."
+                        lastReject="";consecutiveRejects=0;offset=0
+                        // Refresh reference index, then take a new capture. Never replay the old plan.
+                        prepare(reviewToken)
+                    }
+                }
+            }
+        } catch(e:Exception) { app.errors.record(ErrorCode.REFERENCE_FAILED,e);false }
+        if(!shown) stop("Görsel onay penceresi açılamadı; dokunulmadı.")
+        else watchdog(reviewToken)
+        return true
+    }
+
     private fun clearPath(g:com.bulut.cloudbot.access.GestureSpec):Boolean {
         val steps=kotlin.math.ceil(kotlin.math.max(kotlin.math.abs(g.endX-g.x),kotlin.math.abs(g.endY-g.y))/8.0).toInt().coerceAtLeast(1)
         return (0..steps).all { i -> val t=i.toFloat()/steps;canTap(g.x+(g.endX-g.x)*t,g.y+(g.endY-g.y)*t) }
     }
     private fun fresh(token:Long,before:DebugSnapshot,plan:AgentPlan) {
-        if(!live(token)) return
+        if(!live(token) || learningPending) return
         val g=before.geometry ?: run { release(before);stop("Geometri yok.");return }
         val box=plan.box ?: run { release(before);stop("Koordinat yok.");return }
         val screen=AgentFingerprint.screen(before.bitmap)
@@ -326,7 +422,7 @@ class AutomationRunner(
             trace("FRESH","OK",plan,metrics+" screen=${g.width}x${g.height} xy=${gesture.x},${gesture.y} end=${gesture.endX},${gesture.endY}")
             // Dispatch from a fresh screenshot callback, after capture gate released.
             main.post {
-                if(!live(token)) return@post
+                if(!live(token) || learningPending) return@post
                 if(SystemClock.elapsedRealtime()-at>500 || !clearPath(gesture) || !engine.safe()) {
                     release(before);rejected(token,"DISPATCH","STALE_OR_OVERLAY",plan);return@post
                 }

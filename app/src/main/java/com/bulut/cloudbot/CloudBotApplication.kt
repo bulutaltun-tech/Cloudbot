@@ -26,6 +26,7 @@ class CloudBotApplication : Application() {
 
     private val referencesDelegate = lazy { VisualReferenceStore(this) }
     val visualReferences by referencesDelegate
+    val visualLearning by lazy { com.bulut.cloudbot.vision.VisualLearning(this,visualReferences) }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

@@ -110,6 +110,13 @@ class VisualReferenceStore(private val context: Context) {
         try { writeReference(reference,bitmap,null) } finally { bitmap.recycle() }
     }
 
+    /** The review service supplies a bounded crop only after explicit consent. */
+    internal fun writeLearned(reference: VisualReference, bitmap: Bitmap, calibration: ReferenceCalibration) {
+        require(reference.moduleId == "learned_visual")
+        require(validReferenceCrop(Region(0,0,bitmap.width,bitmap.height),bitmap.width,bitmap.height))
+        writeReference(reference,bitmap,calibration.takeIf { it.valid() })
+    }
+
     private fun writeReference(reference: VisualReference,bitmap: Bitmap,calibration: ReferenceCalibration?) {
         check(root.isDirectory || root.mkdirs())
         // Calibration must never describe an old image after a failed/retried replacement.

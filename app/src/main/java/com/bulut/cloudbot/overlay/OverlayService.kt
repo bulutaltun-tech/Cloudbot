@@ -103,19 +103,20 @@ class OverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
 
     private var taskStatus: String? = null
+    private var reviewVisible=false
     private val taskRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
-            if (closing || view == null || !view.isAttachedToWindow || !view.isShown) false
+            if (closing || reviewVisible || view == null || !view.isAttachedToWindow || !view.isShown) false
             else {
                 val location = IntArray(2)
                 view.getLocationOnScreen(location)
                 x < location[0] || x >= location[0] + view.width ||
                     y < location[1] || y >= location[1] + view.height
             }
-        }) { status ->
+        }, { request, done -> showLearning(request,done) }, { dismissLearning() }) { status ->
             taskStatus = status
-            main.post { if (!closing && expanded && attached != null) safelyShow(true) }
+            main.post { if (!closing && !reviewVisible && expanded && attached != null) safelyShow(true) }
         }
     }
 
@@ -540,6 +541,34 @@ class OverlayService : Service() {
         }
     }
 
+    private fun showLearning(request: com.bulut.cloudbot.vision.LearningReview,
+                             done: (com.bulut.cloudbot.vision.LearningDecision?)->Unit):Boolean {
+        if(closing || !taskRunner.running || reviewVisible) return false
+        return try {
+            detach()
+            expanded=false
+            reviewVisible=true
+            val bounds=usableBounds()
+            val lp=layout(true).apply {
+                width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top
+            }
+            val view=ui.learningPreview(request,done)
+            windowManager.addView(view,lp)
+            attached=view;params=lp;panelReady=true
+            true
+        } catch(e:Exception) {
+            reviewVisible=false
+            errors.record(ErrorCode.OVERLAY_FAILED,e)
+            if(!closing) safelyShow(false)
+            false
+        }
+    }
+    private fun dismissLearning() {
+        if(!reviewVisible) return
+        reviewVisible=false
+        if(!closing) safelyShow(false) else detach()
+    }
+
     private fun showDebug(snapshot: DebugSnapshot) {
         if (closing || taskRunner.running) { snapshot.release(); return }
         try {
@@ -615,6 +644,7 @@ class OverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (reviewVisible) taskRunner.stop("Ekran yönü değişti; görsel onay iptal edildi.")
         if (attached != null) safelyShow(expanded)
     }
 

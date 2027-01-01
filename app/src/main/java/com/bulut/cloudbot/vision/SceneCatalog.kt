@@ -12,7 +12,7 @@ object SceneCatalog {
     }
 
     data class ReferenceEntry(val label: SceneLabel,val reference: VisualReference)
-    data class Index(val lexicon: SceneLexicon,val references: List<ReferenceEntry>)
+    data class Index(val lexicon: SceneLexicon,val references: List<ReferenceEntry>,val learned: List<LearnedExample> = emptyList())
 
     /** Called on the reference worker, never on the accessibility callback. */
     fun index(app: CloudBotApplication): Index {
@@ -59,7 +59,22 @@ object SceneCatalog {
                 }
             }
         }
-        return Index(SceneLexicon(aliases),refs.distinctBy { it.reference.id }.sortedBy { it.reference.id })
+        val examples = app.visualLearning.examples()
+        val learned = examples.map { e ->
+            val item = catalog.item(e.label.id)
+            val domain = catalog.domains.firstOrNull { it.id == e.label.id }
+            val type = if (item != null) kind(item) else when(domain?.category) {
+                "tree_crop" -> ObjectKind.CROP
+                "town_building" -> ObjectKind.MACHINE
+                "farm_animal","pet","sanctuary" -> ObjectKind.ANIMAL
+                else -> ObjectKind.PRODUCT
+            }
+            val label = SceneLabel(type,if(e.negative) NEGATIVE_PREFIX+e.label.id else e.label.id,
+                if(e.negative) "NOT "+e.label.name else e.label.name+" ("+e.state.name+")")
+            ReferenceEntry(label,e.reference)
+        }
+        // Most recent approvals first; old manual references remain available in rotation.
+        return Index(SceneLexicon(aliases),(learned+refs.sortedBy { it.reference.id }).distinctBy { it.reference.id },examples)
     }
 }
 

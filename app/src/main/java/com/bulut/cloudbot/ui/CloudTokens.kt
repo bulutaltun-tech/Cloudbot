@@ -41,6 +41,7 @@ object CloudTokens {
         0xFFFFFFFF.toInt(), 0xFF3F5B76.toInt(), 0xFFB42332.toInt(),
         0xFFFFFFFF.toInt(), 0x4498CEFF
     )
+    val learningMark = 0xFFFF4040.toInt()
     const val wheatBubble = 56
     const val wheatPanelWidth = 320
     const val wheatPanelHeight = 390

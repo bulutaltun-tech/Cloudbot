@@ -82,7 +82,7 @@ internal fun repeatedFieldPatches(input: List<Region>): List<Region> {
 internal fun mergeScene(objects: List<SceneObject>): List<SceneObject> {
     val valid=objects.filter { it.confidence.isFinite() && it.confidence in 0.0..1.0 &&
         (it.evidence != ObjectEvidence.LOCAL_REFERENCE || it.confidence >= .94) }
-    val local=valid.filter { it.evidence==ObjectEvidence.LOCAL_REFERENCE }
+    val local=valid.filter { it.evidence==ObjectEvidence.LOCAL_REFERENCE && it.id?.startsWith(NEGATIVE_PREFIX)!=true }
     val conflicts=local.filter { a -> local.any { b ->
         (a.kind != b.kind || a.id != b.id) && sameObject(a.bounds,b.bounds)
     } }
