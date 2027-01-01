@@ -379,9 +379,9 @@ class MainActivity : Activity() {
         val yolo=ui.card()
         ui.add(yolo,ui.text("YOLO11n • Yerel refleks",CloudTextStyle.SUBTITLE))
         ui.add(yolo,ui.text(detector.status))
-        ui.add(yolo,ui.text("YOLO adayları yalnızca mevcut OpenCV ve öğrenme doğrulamasını destekler. Model kişisel kullanım için APK dışında seçilir.",CloudTextStyle.CAPTION))
+        ui.add(yolo,ui.text("717 sınıflı doğrulanmış ONNX model APK içinde hazır gelir. YOLO adayları OpenCV ve öğrenme doğrulamasını destekler; model seçmeniz gerekmez.",CloudTextStyle.CAPTION))
         if(yoloImporting) ui.add(yolo,ui.text("Model doğrulanıyor…"))
-        else ui.add(yolo,ui.button("ONNX modelini seç",CloudKind.SECONDARY) {
+        else ui.add(yolo,ui.button("ONNX modelini yeniden yükle",CloudKind.SECONDARY) {
             try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE);type="*/*"
             },73) } catch(e:Exception) { reportActionFailure(ErrorCode.VISION_FAILED,e) }

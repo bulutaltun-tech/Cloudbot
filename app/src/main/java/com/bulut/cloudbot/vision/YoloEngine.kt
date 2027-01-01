@@ -22,13 +22,15 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Optional user-local model. Only the equivalence-tested hash can be installed. No network or gestures. */
+/** Bundled verified model for private use; optional verified reimport. No network or gestures. */
 class YoloEngine(private val context:Context,private val journal:ErrorJournal) {
     companion object {
         const val SHA="2a7b96d95f0a53ab4fd667293c747eb5c376f130de424a004505d7f4982e40bc"
         const val BYTES=11599339L
+        const val ASSET="cloudbot-yolo11n-717.onnx"
     }
-    private val file=File(context.filesDir,"cloudbot-yolo11n-717.onnx")
+    private val file=File(context.filesDir,ASSET)
+    private val bundled by lazy { runCatching { context.assets.list("")?.contains(ASSET)==true }.getOrDefault(false) }
     private val worker=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean(false)
     private val main=Handler(Looper.getMainLooper())
@@ -37,10 +39,10 @@ class YoloEngine(private val context:Context,private val journal:ErrorJournal) {
     private var labels:List<String> = emptyList()
     @Volatile private var verified=false
     @Volatile private var backend="CPU"
-    val installed get()=file.length()==BYTES
-    val enabled get()=installed && prefs.getBoolean("enabled",false)
+    val installed get()=file.length()==BYTES || bundled
+    val enabled get()=installed && prefs.getBoolean("enabled",bundled)
     val accelerated get()=prefs.getBoolean("nnapi",false)
-    val status get()=if(enabled) "Etkin • 717 sınıf • $backend" else if(installed) "Model hazır • kapalı" else "Model seçilmedi"
+    val status get()=if(enabled) "Etkin • 717 sınıf • $backend" else if(installed) "Model hazır • kapalı" else "Model bulunamadı"
     fun enable(value:Boolean) { prefs.edit().putBoolean("enabled",value).apply(); if(!value) release() }
     fun acceleration(value:Boolean) { prefs.edit().putBoolean("nnapi",value).apply(); release() }
     private fun hash(f:File):String {
@@ -70,8 +72,32 @@ class YoloEngine(private val context:Context,private val journal:ErrorJournal) {
         }
     }
     fun release() { worker.execute { runCatching { session?.close() };session=null;labels=emptyList() } }
+    /** Runs on the bounded inference worker, never on the UI thread. */
+    private fun ensureVerifiedModel() {
+        if(verified) return
+        if(file.length()==BYTES && hash(file)==SHA) { verified=true;return }
+        require(bundled) { "Verified YOLO asset missing" }
+        val temp=File(context.filesDir,"yolo-bundled.tmp")
+        try {
+            context.assets.open(ASSET).use { input ->
+                temp.outputStream().use { out ->
+                    val buffer=ByteArray(65536)
+                    var total=0L
+                    while(true) {
+                        val n=input.read(buffer)
+                        if(n<0) break
+                        total+=n;require(total<=BYTES)
+                        out.write(buffer,0,n)
+                    }
+                }
+            }
+            require(temp.length()==BYTES && hash(temp)==SHA) { "YOLO asset checksum mismatch" }
+            require(temp.renameTo(file)) { "YOLO asset installation failed" }
+            verified=true
+        } finally { temp.delete() }
+    }
     private fun open(useAcceleration:Boolean):OrtSession {
-        if(!verified) { require(file.length()==BYTES && hash(file)==SHA); verified=true }
+        ensureVerifiedModel()
         val env=OrtEnvironment.getEnvironment()
         fun create(accel:Boolean):OrtSession = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1)

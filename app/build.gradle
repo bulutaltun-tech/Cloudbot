@@ -66,3 +66,22 @@ tasks.register('prepareQwenRuntime', Exec) {
 }
 tasks.named('preBuild').configure { dependsOn 'prepareQwenRuntime' }
 
+
+ // Private build: reject missing or altered embedded YOLO weights before packaging.
+def embeddedYolo = file('src/main/assets/cloudbot-yolo11n-717.onnx')
+tasks.register('verifyEmbeddedYolo') {
+    inputs.file embeddedYolo
+    doLast {
+        if (embeddedYolo.length() != 11599339L) throw new GradleException('Embedded YOLO model size mismatch')
+        def md = java.security.MessageDigest.getInstance('SHA-256')
+        embeddedYolo.withInputStream { input ->
+            byte[] buffer = new byte[65536]
+            int n
+            while ((n = input.read(buffer)) != -1) { md.update(buffer, 0, n) }
+        }
+        if (md.digest().encodeHex().toString() != '2a7b96d95f0a53ab4fd667293c747eb5c376f130de424a004505d7f4982e40bc') {
+            throw new GradleException('Embedded YOLO model SHA-256 mismatch')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'verifyEmbeddedYolo' }
