@@ -106,7 +106,7 @@ class OverlayService : Service() {
     private var reviewVisible=false
     private var restoreOnTaskStop=false
     private var recoveringWindow=false
-    private val taskRunner by lazy {
+    private val taskRunner: com.bulut.cloudbot.automation.AutomationRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
             if (closing || reviewVisible || view == null || !view.isAttachedToWindow || !view.isShown) false
