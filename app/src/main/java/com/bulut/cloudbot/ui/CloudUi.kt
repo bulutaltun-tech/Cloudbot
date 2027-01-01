@@ -138,7 +138,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
             LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
         add(panel,controls,CloudTokens.smallSpacing)
         add(panel,button("Görev yönetimi",CloudKind.SECONDARY,CloudSize.SMALL,manageTasks),CloudTokens.smallSpacing)
-        add(panel,control("Öğretme modu • Hasat",CloudKind.SECONDARY,teachEnabled,teach),CloudTokens.smallSpacing)
+        add(panel,control("Öğretme modu (seçili görev)",CloudKind.SECONDARY,teachEnabled,teach),CloudTokens.smallSpacing)
         add(panel,control("Ekranı test et",CloudKind.SECONDARY,captureEnabled,capture),CloudTokens.smallSpacing)
         if (captureStatus != null) add(panel,text(captureStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("OpenCV testi",CloudKind.SECONDARY,visionEnabled,vision),CloudTokens.smallSpacing)
@@ -161,7 +161,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
     }
     fun teachingPanel(message:String,ready:Boolean,next:()->Unit,collapse:()->Unit,cancel:()->Unit):View {
         val panel=card()
-        add(panel,text("Öğretme • Buğday hasadı",CloudTextStyle.SUBTITLE))
+        add(panel,text("Öğretme modu",CloudTextStyle.SUBTITLE))
         add(panel,text(message))
         add(panel,button("Bu aşamayı kaydet",action=next).apply { isEnabled=ready })
         add(panel,button("Oyuna dön",CloudKind.SECONDARY,action=collapse))
@@ -170,10 +170,11 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
     }
 
     /** Annotate two tight rectangles on the frozen picker image, never on the live game. */
-    internal fun teachingPreview(frame:com.bulut.cloudbot.vision.DebugSnapshot,
-        done:(com.bulut.cloudbot.automation.AgentBox?,com.bulut.cloudbot.automation.AgentBox?)->Unit):View {
+    internal fun teachingPreview(frame:com.bulut.cloudbot.vision.DebugSnapshot,harvest:Boolean,
+        crops:List<com.bulut.cloudbot.vision.LearningLabel>,
+        done:(com.bulut.cloudbot.automation.AgentBox?,com.bulut.cloudbot.automation.AgentBox?,com.bulut.cloudbot.vision.LearningLabel?,Boolean)->Unit):View {
         val root=column().apply { setBackgroundColor(palette.background) }
-        val hint=text("Önce orak simgesinin çevresini çiz.",CloudTextStyle.SUBTITLE)
+        val hint=text(if(harvest) "Önce orak simgesinin çevresini çiz." else "Dokunduğun veya sürüklemeye başladığın alanı çiz. Sürüklediysen hedefi de çiz.",CloudTextStyle.SUBTITLE)
         val boxes=mutableListOf<com.bulut.cloudbot.automation.AgentBox>()
         val area=android.graphics.RectF()
         val paint=android.graphics.Paint(3)
@@ -204,7 +205,9 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                         fun y(v:Float)=((v-area.top)*1000/area.height()).toInt()
                         val q=com.bulut.cloudbot.automation.AgentBox(x(minOf(sx,e.x)),y(minOf(sy,e.y)),x(maxOf(sx,e.x)),y(maxOf(sy,e.y)))
                         if(q.valid() && q.x2-q.x1<=180 && q.y2-q.y1<=220) {
-                            boxes.add(q);hint.text=if(boxes.size==1) "Şimdi hasat ettiğin tek olgun buğday tarlasını çiz." else "İki alan doğruysa başarılı hasadı onayla."
+                            boxes.add(q);hint.text=if(harvest) {
+                                if(boxes.size==1) "Şimdi hasat ettiğin tek olgun ekin tarlasını çiz." else "İki alan doğruysa başarılı hasadı onayla."
+                            } else if(boxes.size==1) "Dokunma için onayla; sürükleme için hedef kutusunu çiz." else "İki alan doğruysa işlemi onayla."
                             invalidate()
                         } else hint.text="Küçük, geçerli bir nesne kutusu çiz."
                     }
@@ -213,12 +216,28 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
             }
         }
         add(root,hint)
+        var selectedCrop=crops.firstOrNull()
+        if(harvest) {
+            val cropTitle=text("Ekin: "+(selectedCrop?.name ?: "Katalog bulunamadı"),CloudTextStyle.CAPTION)
+            add(root,cropTitle)
+            val list=android.widget.ListView(ctx).apply {
+                adapter=object:android.widget.ArrayAdapter<String>(ctx,android.R.layout.simple_list_item_1,crops.map { it.name }) {
+                    override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View =
+                        text(getItem(position).orEmpty()).apply { setBackgroundColor(palette.surfaceAlt);setPadding(dp(8),dp(4),dp(8),dp(4)) }
+                }
+                setOnItemClickListener { _,_,position,_ -> selectedCrop=crops[position];cropTitle.text="Ekin: "+crops[position].name }
+            }
+            root.addView(list,LinearLayout.LayoutParams(-1,dp(88)))
+        }
         root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
         val actions=row()
-        actions.addView(button("Sıfırla",CloudKind.SECONDARY,action={boxes.clear();hint.text="Orak simgesini çiz.";image.invalidate()}),LinearLayout.LayoutParams(0,-2,1f))
-        actions.addView(button("İptal",CloudKind.DANGER,action={done(null,null)}),LinearLayout.LayoutParams(0,-2,1f))
-        actions.addView(button("Başarılı hasadı onayla",action={if(boxes.size==2) done(boxes[0],boxes[1])}),LinearLayout.LayoutParams(0,-2,2f))
+        actions.addView(button("Sıfırla",CloudKind.SECONDARY,action={boxes.clear();hint.text=if(harvest) "Orak simgesini çiz." else "İşlem başlangıç kutusunu çiz.";image.invalidate()}),LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("İptal",CloudKind.DANGER,action={done(null,null,null,false)}),LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button(if(harvest) "Başarılı hasadı onayla" else "Görev sonucu tamamlandı",action={if(boxes.size==2 || (!harvest && boxes.size==1)) done(boxes[0],boxes.getOrNull(1),selectedCrop,true)}),LinearLayout.LayoutParams(0,-2,2f))
         add(root,actions)
+        if(!harvest) add(root,button("Başarılı ara adım • görev devam ediyor",CloudKind.SECONDARY,action={
+            if(boxes.isNotEmpty())done(boxes[0],boxes.getOrNull(1),null,false)
+        }))
         return root
     }
 
@@ -714,5 +733,6 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
     }
 }
+
 
 

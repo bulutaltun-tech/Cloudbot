@@ -72,7 +72,7 @@ jobs:
         env:
           CLOUDBOT_KEYSTORE_PASSWORD: ${{ secrets.CLOUDBOT_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
-      - name: Verify embedded offline catalog
+      - name: Verify embedded offline catalog and YOLO
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -84,6 +84,10 @@ jobs:
           assert digest in Path("app/src/main/java/com/bulut/cloudbot/knowledge/FarmCatalog.kt").read_text()
           with ZipFile("app/build/outputs/apk/release/app-release.apk") as apk:
               assert apk.read("assets/knowledge/farm_catalog_v12.sqlite") == data
+              model = apk.read("assets/cloudbot-yolo11n-717.onnx")
+              assert len(model) == 11599339
+              assert hashlib.sha256(model).hexdigest() == "2a7b96d95f0a53ab4fd667293c747eb5c376f130de424a004505d7f4982e40bc"
+              print("Embedded YOLO SHA-256 verified.")
           print("Embedded SQLite catalog verified: " + digest)
           PY
       - name: Verify and publish APK directly
@@ -101,3 +105,4 @@ jobs:
       - name: Remove transient signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/cloudbot-release.p12"
+

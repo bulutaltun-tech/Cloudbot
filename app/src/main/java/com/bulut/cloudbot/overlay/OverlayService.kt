@@ -104,6 +104,7 @@ class OverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
 
     private var taskStatus: String? = null
+    private var teachingTask:com.bulut.cloudbot.automation.FarmTask?=null
     private var teaching=false
     private var teachingBusy=false
     private var teachingSaving=false
@@ -111,12 +112,18 @@ class OverlayService : Service() {
     private val teachingFrames=mutableListOf<DebugSnapshot>()
     private fun cancelTeaching() {
         if(!teaching) return
-        teaching=false;teachingBusy=false;teachingGeneration++
+        teaching=false;teachingBusy=false;teachingGeneration++;teachingTask=null
         teachingFrames.forEach { it.release() };teachingFrames.clear()
         CloudAccessService.stopSession()
     }
     private fun startTeaching() {
         if(closing || teachingSaving || taskRunner.running || controls.state!=AutomationControls.State.IDLE || testingCapture || testingVision) return
+        val selected=(application as CloudBotApplication).tasks.selected()
+        if(selected.size!=1) {
+            taskStatus="Öğretmek için Görev yönetiminde yalnızca bir görev seç."
+            safelyShow(true);return
+        }
+        teachingTask=selected.single()
         if(!CloudAccessService.startObservation()) {
             taskStatus="Öğretme için Hay Day ön planda ve erişilebilirlik bağlı olmalı."
             safelyShow(true);return
@@ -125,7 +132,8 @@ class OverlayService : Service() {
         safelyShow(true)
     }
     private fun teachingCapture() {
-        if(!teaching || teachingBusy || teachingFrames.size>=3) return
+        val required=if(teachingTask==com.bulut.cloudbot.automation.FarmTask.HARVEST) 3 else 2
+        if(!teaching || teachingBusy || teachingFrames.size>=required) return
         teachingBusy=true
         val token=teachingGeneration
         safelyShow(false)
@@ -139,21 +147,28 @@ class OverlayService : Service() {
                     shot?.release();cancelTeaching();taskStatus="Öğretme durdu: ${reason?.name ?: "ekran değişti"}";safelyShow(true);return@capture
                 }
                 teachingFrames.add(shot)
-                if(teachingFrames.size==3) showTeachingReview()
+                if(teachingFrames.size==required) showTeachingReview()
                 else safelyShow(true)
             }
         },650)
     }
     private fun showTeachingReview() {
+        val task=teachingTask ?: return
+        if(task!=com.bulut.cloudbot.automation.FarmTask.HARVEST) {
+            showTaskTeachingReview(task);return
+        }
         if(!teaching || teachingFrames.size!=3) return
         try {
             detach()
             expanded=true
             val bounds=usableBounds()
             val lp=layout(true).apply { width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top }
-            val view=ui.teachingPreview(teachingFrames[1]) { source,crop ->
+            val crops=(application as CloudBotApplication).farmCatalog?.items.orEmpty()
+                .filter { it.kind=="crop" }.map { com.bulut.cloudbot.vision.LearningLabel(it.id,it.name) }
+                .sortedWith(compareBy<com.bulut.cloudbot.vision.LearningLabel> { it.id!="wheat" }.thenBy { it.name })
+            val view=ui.teachingPreview(teachingFrames[1],true,crops) { source,crop,label,_ ->
                 if(!teaching) return@teachingPreview
-                if(source==null || crop==null) { cancelTeaching();safelyShow(true);return@teachingPreview }
+                if(source==null || crop==null || label==null) { cancelTeaching();safelyShow(true);return@teachingPreview }
                 val frames=teachingFrames.toList()
                 val pre=frames[0];val picker=frames[1];val after=frames[2]
                 val diff=com.bulut.cloudbot.automation.AgentFingerprint.difference(
@@ -165,7 +180,7 @@ class OverlayService : Service() {
                     pre.bitmap.getPixel(x.toInt().coerceIn(0,pre.bitmap.width-1),y.toInt().coerceIn(0,pre.bitmap.height-1))
                 }
                 val valid=com.bulut.cloudbot.automation.PickerGate.valid(source,crop,diff) &&
-                    com.bulut.cloudbot.automation.WheatCue.supports(wheat)
+                    (label.id!="wheat" || com.bulut.cloudbot.automation.WheatCue.supports(wheat))
                 if(!valid) { cancelTeaching();taskStatus="Öğretme reddedildi: yeni orak doğrulanamadı.";safelyShow(true);return@teachingPreview }
                 teachingFrames.clear();cancelTeaching()
                 teachingSaving=true
@@ -177,9 +192,9 @@ class OverlayService : Service() {
                     val ok=try {
                         val g=pre.geometry
                         val region=com.bulut.cloudbot.vision.learningRegion(crop,pre.bitmap.width,pre.bitmap.height)
-                        val stored=g!=null && region!=null && app.harvestMemory.save("wheat",source,crop,picker,after)
+                        val stored=g!=null && region!=null && app.harvestMemory.save(label.id,source,crop,picker,after)
                         if(stored && region!=null) app.visualLearning.save(pre.bitmap,com.bulut.cloudbot.vision.LearningDecision(region,
-                            com.bulut.cloudbot.vision.LearningLabel("wheat","Buğday"),com.bulut.cloudbot.vision.LearningState.RIPE,false))
+                            label,com.bulut.cloudbot.vision.LearningState.RIPE,false))
                         stored
                     } catch(e:Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
                     catch(e:OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
@@ -190,6 +205,43 @@ class OverlayService : Service() {
                             taskStatus=if(ok) "Öğretme kaydedildi • Hasat davranışı" else "Öğretme kaydedilemedi; sonuç yeterince farklı değil."
                             errors.recordAgent("TEACH","reason="+(if(ok) "SAVED" else "REJECTED"))
                             if(expanded) safelyShow(true)
+                        }
+                    }
+                }
+            }
+            windowManager.addView(view,lp);attached=view;params=lp;panelReady=true
+        } catch(e:Exception) { cancelTeaching();fail(ErrorCode.OVERLAY_FAILED,e) }
+    }
+
+    /** Observe the user's own safe action, then annotate its source/destination on a frozen BEFORE screenshot. */
+    private fun showTaskTeachingReview(task:com.bulut.cloudbot.automation.FarmTask) {
+        if(!teaching || teachingFrames.size!=2) return
+        try {
+            detach();expanded=true
+            val bounds=usableBounds()
+            val lp=layout(true).apply { width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top }
+            val view=ui.teachingPreview(teachingFrames[0],false,emptyList()) { source,destination,_,terminal ->
+                if(!teaching) return@teachingPreview
+                if(source==null) { cancelTeaching();safelyShow(true);return@teachingPreview }
+                val frames=teachingFrames.toList()
+                val before=frames[0];val after=frames[1]
+                val cue=task.cues.firstOrNull() ?: run { cancelTeaching();safelyShow(true);return@teachingPreview }
+                val plan=com.bulut.cloudbot.automation.AgentPlan(task.goal,if(destination==null) "TAP" else "DRAG",
+                    source,destination,"",cue,if(terminal) "User demonstrated visible task outcome" else "open next taught stage",if(destination==null) "" else cue)
+                teachingFrames.clear();cancelTeaching();teachingSaving=true
+                taskStatus="Öğretilen görev doğrulanıyor…";safelyShow(true)
+                val app=application as CloudBotApplication;val generation=teachingGeneration
+                app.visualReferences.worker.execute {
+                    val ok=try { app.taskBehavior.save(task,plan,before,after) }
+                        catch(e:Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
+                        catch(e:OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
+                        finally { frames.forEach { it.release() } }
+                    main.post {
+                        teachingSaving=false
+                        if(!closing && generation==teachingGeneration) {
+                            taskStatus=if(ok) "Öğretme kaydedildi • ${task.title}" else "Öğretme reddedildi: güvenli ve belirgin sonuç gerekli."
+                            errors.recordAgent("TEACH","task=${task.name} reason="+(if(ok) "SAVED" else "REJECTED"))
+                            if(expanded)safelyShow(true)
                         }
                     }
                 }
@@ -327,10 +379,14 @@ class OverlayService : Service() {
             else -> "Dokunma hazır\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
         val view = if(panel && teaching) ui.teachingPanel(
-            when(teachingFrames.size) {
-                0 -> "Olgun bir buğday seçmeden önce ekranı kaydet."
-                1 -> "Oyuna dön, aynı buğdaya dokunarak orağı aç. Sonra bu aşamayı kaydet."
-                2 -> "Oyuna dön, orağı aynı buğdaya sürükle. Hasat bitince sonucu kaydet."
+            if(teachingTask!=com.bulut.cloudbot.automation.FarmTask.HARVEST) when(teachingFrames.size) {
+                0 -> "${teachingTask?.title} • işlemden önce ekranı kaydet."
+                1 -> "Oyuna dön ve yalnızca bir güvenli dokunma veya sürüklemeyi kendin yap. Sonuç ekranını kaydet. Para/elmas harcama, satın alma veya silme öğretme."
+                else -> "Örnek hazırlanıyor."
+            } else when(teachingFrames.size) {
+                0 -> "Olgun bir ekini seçmeden önce ekranı kaydet."
+                1 -> "Oyuna dön, aynı ekine dokunarak orağı aç. Sonra bu aşamayı kaydet."
+                2 -> "Oyuna dön, orağı aynı ekine sürükle. Hasat bitince sonucu kaydet."
                 else -> "Örnek hazırlanıyor."
             },!teachingBusy,{ teachingCapture() },{ safelyShow(false) },{ cancelTeaching();safelyShow(true) })
         else if (panel) ui.wheatPanel(status,
@@ -835,6 +891,7 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 }
+
 
 
 

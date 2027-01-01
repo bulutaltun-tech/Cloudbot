@@ -7,7 +7,7 @@ class FarmTasksTest {
     private fun plan(goal:FarmGoal,evidence:String,gesture:String="TAP",item:String="") =
         AgentPlan(goal,gesture,null,null,item,evidence,"visible result")
     @Test fun selectionRestrictsGoalAndSubtasks() {
-        assertEquals(26,FarmTask.entries.size)
+        assertEquals(27,FarmTask.entries.size)
         assertTrue(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck order"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck boat crate"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.SELL,"truck"),null,false))
@@ -32,3 +32,4 @@ class FarmTasksTest {
         assertFalse(TaskTiming.suppressSameScene(1000+TaskTiming.SAME_SCENE_MS,1000,0.0))
     }
 }
+

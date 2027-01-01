@@ -30,7 +30,8 @@ enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val inst
     TOWN_REWARD("Kasaba","Kasaba ödüllerini topla",FarmGoal.TOWN,"Collect completed town visitor rewards",listOf("town reward","visitor reward")),
     DERBY("Etkinlikler","Derbi görevlerini yap",FarmGoal.EVENT,"Handle visible derby tasks",listOf("derby")),
     EVENT("Etkinlikler","Etkinlik görevlerini yap",FarmGoal.EVENT,"Handle a visible non-derby event",listOf("event")),
-    FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,"Claim an explicitly free visible reward without spending currency",listOf("free reward","free gift"));
+    FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,"Claim an explicitly free visible reward without spending currency",listOf("free reward","free gift")),
+    STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,"Inspect the visible barn or silo stock screen without buying, selling or deleting",listOf("barn","silo","stock"));
 }
 
 internal object TaskPolicy {
@@ -111,4 +112,5 @@ internal object TaskTiming {
     fun suppressSameScene(now:Long,previousAt:Long,difference:Double):Boolean =
         now>=previousAt && now-previousAt<SAME_SCENE_MS && difference<=2.0
 }
+
 
