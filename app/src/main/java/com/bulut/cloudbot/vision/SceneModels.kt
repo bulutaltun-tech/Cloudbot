@@ -6,7 +6,7 @@ import java.text.Normalizer
 import kotlin.math.abs
 
 enum class ObjectKind { FIELD, CROP, PRODUCT, MACHINE, ANIMAL }
-enum class ObjectEvidence { FIELD_PATTERN, CATALOG_LABEL, LOCAL_REFERENCE }
+enum class ObjectEvidence { FIELD_PATTERN, CATALOG_LABEL, LOCAL_REFERENCE, YOLO_CANDIDATE }
 enum class FieldState(val title: String) { EMPTY("Boş aday"), PLANTED("Ekili aday"), RIPE("Olgun aday"), UNKNOWN("Durum bilinmiyor") }
 
 /** A location is in screenshot pixels; display center is not an approved tap target.
@@ -101,4 +101,5 @@ data class SceneResult(val objects: List<SceneObject>,val elapsedMs: Long,
                        val scannedReferences: Int,val availableReferences: Int,
                        val visualFailure: VisionFailure? = null,val ocrFailure: VisionFailure? = null,
                        val debug: DebugSnapshot? = null)
+
 

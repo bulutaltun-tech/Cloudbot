@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var ui: CloudUi
     private var pendingReference: VisualReference? = null
     private var referenceBusy = false
+    private var yoloImporting = false
     private var cropDialog: android.app.Dialog? = null
     private val cloudApp get() = application as CloudBotApplication
     private val updateChanged: () -> Unit = {
@@ -318,7 +319,7 @@ class MainActivity : Activity() {
             })
             ui.add(shell.body,visuals)
             val qwen = ui.card()
-            ui.add(qwen,ui.setting("Görsel yapay zekâ","Qwen3-VL · Ana motor",R.drawable.ic_info) { navigate(Page.QWEN) })
+            ui.add(qwen,ui.setting("Görsel yapay zekâ","YOLO · OpenCV · Qwen",R.drawable.ic_info) { navigate(Page.QWEN) })
             ui.add(shell.body,qwen)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
@@ -366,7 +367,7 @@ class MainActivity : Activity() {
         ui.add(shell.body,ui.text("Görsel yapay zekâ",CloudTextStyle.TITLE))
         ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
         val panel=ui.card()
-        ui.add(panel,ui.text("Qwen3-VL 2B • Q4 ana motor",CloudTextStyle.SUBTITLE))
+        ui.add(panel,ui.text("Qwen3-VL 2B • Gerektiğinde muhakeme",CloudTextStyle.SUBTITLE))
         ui.add(panel,ui.text("Model yaklaşık 1,55 GB; APK dışında. İndirdikten sonra Hay Day açıkken buğday panelinden Başlat. Model oturum boyunca bellekte kalır."))
         ui.add(panel,ui.text(state.text,CloudTextStyle.CAPTION))
         if (!engine.supported) ui.add(panel,ui.text("Android 28+ ARM64 gereklidir."))
@@ -374,6 +375,22 @@ class MainActivity : Activity() {
         else ui.add(panel,ui.button(if (engine.installed) "Modeli doğrula" else if(engine.partialAvailable) "İndirmeye devam et" else "Modeli indir") { engine.download();downloadNotifications() })
         if(state.result.isNotBlank()) ui.add(panel,ui.text(state.result))
         ui.add(shell.body,panel)
+        val detector=cloudApp.yoloVision
+        val yolo=ui.card()
+        ui.add(yolo,ui.text("YOLO11n • Yerel refleks",CloudTextStyle.SUBTITLE))
+        ui.add(yolo,ui.text(detector.status))
+        ui.add(yolo,ui.text("YOLO adayları yalnızca mevcut OpenCV ve öğrenme doğrulamasını destekler. Model kişisel kullanım için APK dışında seçilir.",CloudTextStyle.CAPTION))
+        if(yoloImporting) ui.add(yolo,ui.text("Model doğrulanıyor…"))
+        else ui.add(yolo,ui.button("ONNX modelini seç",CloudKind.SECONDARY) {
+            try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE);type="*/*"
+            },73) } catch(e:Exception) { reportActionFailure(ErrorCode.VISION_FAILED,e) }
+        })
+        if(detector.installed) {
+            ui.add(yolo,ui.button(if(detector.enabled) "YOLO'yu kapat" else "YOLO'yu aç",CloudKind.SECONDARY) { detector.enable(!detector.enabled);render() })
+            ui.add(yolo,ui.button(if(detector.accelerated) "NNAPI denemesini kapat" else "NNAPI hızlandırmayı dene",CloudKind.SECONDARY) { detector.acceleration(!detector.accelerated);render() })
+        }
+        ui.add(shell.body,yolo)
     }
 
     private fun renderKnowledge(shell: CloudUi.Shell) {
@@ -651,6 +668,21 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==73) {
+            val uri=data?.data
+            if(resultCode==RESULT_OK && uri!=null && !yoloImporting) {
+                yoloImporting=true;render()
+                cloudApp.yoloVision.install(uri) { ok ->
+                    yoloImporting=false
+                    if(!isFinishing && !isDestroyed) {
+                        render()
+                        ui.dialog(if(ok) "YOLO hazır" else "Model doğrulanamadı",
+                            if(ok) "SHA-256 doğrulandı. Model yerel olarak etkin." else "Yalnızca doğrulanmış CloudBot ONNX dosyası kabul edilir.",emptyList())
+                    }
+                }
+            }
+            return
+        }
         if (requestCode != 72) return
         val ref = pendingReference
         pendingReference = null
@@ -891,4 +923,5 @@ class MainActivity : Activity() {
         ui.dialog(code.id,code.description + if (saved) "" else " Hata kaydı da saklanamadı.",emptyList())
     }
 }
+
 

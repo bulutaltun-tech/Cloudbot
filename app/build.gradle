@@ -51,6 +51,7 @@ android {
 }
 dependencies {
     implementation 'org.opencv:opencv:5.1.0'
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
@@ -64,3 +65,4 @@ tasks.register('prepareQwenRuntime', Exec) {
     commandLine 'python3', rootProject.file('scripts/prepare_qwen_runtime.py').absolutePath, qwenRuntimeDir.get().asFile.absolutePath
 }
 tasks.named('preBuild').configure { dependsOn 'prepareQwenRuntime' }
+

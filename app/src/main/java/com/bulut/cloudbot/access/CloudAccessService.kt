@@ -249,6 +249,7 @@ class CloudAccessService : AccessibilityService() {
         paused = false
         epoch++
         cancelCapture?.invoke()
+        (application as CloudBotApplication).yoloVision.release()
         // Android offers no direct cancellation of a dispatched gesture. Never inject a
         // second gesture to cancel it. Its callback clears busy; max duration is 750 ms.
     }
@@ -451,6 +452,7 @@ class CloudAccessService : AccessibilityService() {
                 val frozen = if (debug) DebugSnapshot.copy(frame) else null
                 var visual: SceneVisionResult? = null
                 var ocr: OcrResult? = if(useOcr) null else OcrResult(emptyList(),0)
+                var yolo: List<com.bulut.cloudbot.vision.SceneObject>? = null
                 var delivered = false
                 val timeout = Runnable {
                     if (!delivered) {
@@ -463,6 +465,7 @@ class CloudAccessService : AccessibilityService() {
                 fun finish() {
                     val a = visual ?: return
                     val b = ocr ?: return
+                    val y = yolo ?: return
                     analyzing = false
                     main.removeCallbacks(timeout)
                     if (delivered) return
@@ -473,7 +476,7 @@ class CloudAccessService : AccessibilityService() {
                         })
                     val elapsed = SystemClock.elapsedRealtime()-start
                     if (valid) {
-                        val objects = mergeScene(a.objects+b.objects)
+                        val objects = mergeScene(a.objects+b.objects+y)
                         callback(SceneResult(objects,elapsed,if (a.failure == null) templates.size else 0,
                             available,a.failure,b.failure,frozen?.copy(objects=objects)))
                     } else {
@@ -485,6 +488,14 @@ class CloudAccessService : AccessibilityService() {
                 // Both calls snapshot pixels before returning; the borrowed frame never escapes.
                 vision.value.submitScene(frame,templates) { visual = it; finish() }
                 if(useOcr) OcrEngine.recognize(frame,journal,lexicon) { ocr = it; finish() }
+                val detector=(application as CloudBotApplication).yoloVision
+                // The optional detector cannot hold the existing reflex path indefinitely.
+                val yoloTimeout=Runnable { if(yolo==null) { yolo=emptyList();finish() } }
+                main.postDelayed(yoloTimeout,1500L)
+                detector.submit(frame,lexicon) {
+                    main.removeCallbacks(yoloTimeout)
+                    if(yolo==null) { yolo=it;finish() }
+                }
             }
         }
     }

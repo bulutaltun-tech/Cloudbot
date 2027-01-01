@@ -31,8 +31,10 @@ class CloudBotApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if(::errors.isInitialized) errors.recordAgent("RESOURCE","reason=TRIM_MEMORY level=$level")
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
-            referencesDelegate.isInitialized()) visualReferences.clearCache()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            if(referencesDelegate.isInitialized()) visualReferences.clearCache()
+            if(yoloDelegate.isInitialized()) yoloVision.release()
+        }
     }
 
     val farmCatalog: FarmCatalog? by lazy {
@@ -64,6 +66,8 @@ class CloudBotApplication : Application() {
         visualReferences.selectedId()?.let { reference(it) }
 
     val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
+    private val yoloDelegate=lazy { com.bulut.cloudbot.vision.YoloEngine(this,errors) }
+    val yoloVision by yoloDelegate
     val qwenVision by lazy { com.bulut.cloudbot.vision.QwenVision(this,errors) }
 
     override fun onCreate() {
