@@ -32,6 +32,8 @@ class AutomationRunner(
     private var activeTask:FarmTask?=null
     private var pickerItem:String?=null
     private var followups=0
+    private var detector: LocalYolo?=null
+    private var detectorConfigured=false
     private var modelReady=false
     private var modelStarting=false
     private var harvestOpenedAt=0L
@@ -63,12 +65,14 @@ class AutomationRunner(
             changed("Qwen yalnızca Hay Day ekranında başlatılır.");return
         }
         if(app.tasks.selected().isEmpty()) { changed("Önce Görev yönetiminden görev seç.");return }
-        if(!engine.installed) { changed("Önce Ayarlar > Görsel yapay zekâ modelini indir.");return }
-        if(!engine.supported || !engine.safe()) { changed("ARM64/RAM/sıcaklık koşulları sağlanmadı.");return }
+        detectorConfigured=LocalYolo.present(app)
+        val needsQwen=(!detectorConfigured || app.tasks.selected().any { it!=FarmTask.HARVEST })
+        if(needsQwen && !engine.installed) { changed("Uygun yerel hasat modeli bulunamadı veya Qwen gerektiren görev seçildi. Ayarlardan görsel modeli indir.");return }
+        if((needsQwen && !engine.supported) || !engine.safe()) { changed("ARM64/RAM/sıcaklık koşulları sağlanmadı.");return }
         running=true;modelReady=false;modelStarting=false;learningPending=false;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;last="No previous action.";offset=0
         app.tasks.resetInterrupted();activeTask=null;pickerItem=null;followups=0;recentScenes.clear()
         val token=++generation
-        changed("OpenCV görev motoru hazırlanıyor…")
+        changed(if(detectorConfigured) "Yerel ONNX görev motoru hazırlanıyor…" else "ONNX ağırlığı yok • mevcut OpenCV/Qwen motoru hazırlanıyor…")
         prepare(token)
         watchdog(token)
     }
@@ -95,6 +99,7 @@ class AutomationRunner(
         running=false;generation++
         if(learningPending) { learningPending=false;dismissReview() }
         engine.stopAgent()
+        detector?.let { local -> app.visualReferences.worker.execute { runCatching { local.close() } } };detector=null
         frames.toList().forEach { it.release() };frames.clear()
         templates.forEach { if(!it.bitmap.isRecycled) it.bitmap.recycle() };templates=emptyList();index=null
         changed(message)
@@ -128,7 +133,9 @@ class AutomationRunner(
         main.postDelayed({ watchdog(token) },1000)
     }
     private fun prepare(token:Long) {
+        val loadDetector=detectorConfigured && detector==null
         app.visualReferences.worker.execute {
+            val loaded=if(loadDetector) runCatching { LocalYolo.load(app) } else null
             val built=runCatching { SceneCatalog.index(app) }.getOrNull()
             val hints=mutableListOf<SceneTemplate>()
             val preferred=built?.let { catalog ->
@@ -142,7 +149,12 @@ class AutomationRunner(
                 catch(e:OutOfMemoryError) { app.errors.record(ErrorCode.REFERENCE_FAILED,e);break }
             }
             main.post {
-                if(!live(token)) { hints.forEach { it.bitmap.recycle() };return@post }
+                if(!live(token)) { hints.forEach { it.bitmap.recycle() };loaded?.getOrNull()?.let { local -> app.visualReferences.worker.execute { runCatching { local.close() } } };return@post }
+                if(loaded!=null) {
+                    detector=loaded.getOrNull()
+                    if(detector==null) { hints.forEach { it.bitmap.recycle() };trace("ONNX","LOAD_FAILED");stop("Yerel model doğrulanamadı; dokunulmadı.");return@post }
+                    trace("ONNX","READY")
+                }
                 if(built==null) { stop("Katalog okunamadı.");return@post }
                 templates.forEach { it.bitmap.recycle() };templates=hints;index=built
                 cycle(token)
@@ -252,6 +264,10 @@ class AutomationRunner(
         scene(token) { first,result ->
             val now=System.currentTimeMillis()
             val finger=AgentFingerprint.screen(first.bitmap)
+            if(task==FarmTask.HARVEST && detector!=null) {
+                if(harvestPickerVerified) { release(first);stop("Orak adımı kesildi; güvenli şekilde durduruldu.");return@scene }
+                fastHarvest(token,first);return@scene
+            }
             if(task==FarmTask.HARVEST && !harvestPickerVerified) {
                 val fast=learnedHarvest(first)
                 if(fast!=null) {
@@ -309,6 +325,96 @@ class AutomationRunner(
                     localize(token,first,plan.copy(box=null,destination=null),focus,false)
                 }
             }) { release(first);trace("PLAN","START_FAILED");stop("Qwen çıkarımı başlatılamadı.") }
+        }
+    }
+    /** Run the detector on a private copy. Cancellation never races the capture bitmap or native session. */
+    private fun detect(token:Long,frame:DebugSnapshot,done:(List<YoloHit>)->Unit) {
+        val local=detector ?: run { stop("ONNX modeli hazır değil.");return }
+        val copy=try { frame.bitmap.copy(Bitmap.Config.ARGB_8888,false) } catch(_:OutOfMemoryError) { null }
+        if(copy==null) { stop("ONNX görüntüsü için bellek yok.");return }
+        app.visualReferences.worker.execute {
+            val at=SystemClock.elapsedRealtime()
+            val result=try { runCatching { local.detect(copy) } } finally { copy.recycle() }
+            main.post {
+                if(!live(token)) return@post
+                val hits=result.getOrNull()
+                trace("ONNX",if(hits==null) "INFERENCE_FAILED" else "DETECTED",metrics="ms=${SystemClock.elapsedRealtime()-at} count=${hits?.size ?: 0}")
+                if(hits==null) { stop("ONNX çıkarımı başarısız; dokunulmadı.");return@post }
+                if(hits.any { it.label=="unsafe_ui" }) { stop("Güvensiz pencere algılandı; dokunulmadı.");return@post }
+                done(hits)
+            }
+        }
+    }
+    private fun ripeFor(hit:YoloHit,item:String)=hit.label=="ripe_$item" || hit.label=="mature_crop" || hit.label=="first_mature_crop"
+    private fun fastPlan(frame:DebugSnapshot,hits:List<YoloHit>):AgentPlan? {
+        if(hits.any { it.label=="tool_foice" }) return null
+        // A generic mature-crop label is not a crop identity. Retain user-approved references.
+        val learned=learnedHarvest(frame)
+        if(learned!=null && hits.any { ripeFor(it,learned.item) && learned.box?.agrees(it.box)==true } &&
+            hits.none { it.label in setOf("empty_field","first_empty_field") && learned.box?.agrees(it.box)==true }) return learned
+        val db=app.farmCatalog ?: return null
+        val g=frame.geometry ?: return null
+        for(hit in hits.filter { it.label.startsWith("ripe_") }) {
+            val id=hit.label.removePrefix("ripe_")
+            if(db.item(id)?.kind!="crop" || hits.any { it.label!=hit.label && (it.label.startsWith("ripe_") || it.label in setOf("empty_field","first_empty_field")) && hit.box.agrees(it.box) }) continue
+            val plan=AgentPlan(FarmGoal.HARVEST,"TAP",hit.box,null,id,"ripe crop $id","Harvest tool picker appears near selected ripe tile")
+            if(plan.spec(g)!=null && invalidReason(plan)==null && wheatSupported(frame.bitmap,plan)) return plan
+        }
+        return null
+    }
+    private fun fastHarvest(token:Long,frame:DebugSnapshot) {
+        detect(token,frame) { hits ->
+            val plan=fastPlan(frame,hits)
+            if(plan==null) { release(frame);trace("ONNX","NO_APPROVED_RIPE");defer(TaskStage.WAIT,TaskTiming.WAIT_MS);again(token,1000);return@detect }
+            if(reviewTarget(token,frame,plan,"CONFIRM_OK")) return@detect
+            release(frame);stage(TaskStage.CONFIRM)
+            main.postDelayed({ if(live(token)) scene(token) { next,_ ->
+                detect(token,next) confirmDetection@{ second ->
+                    val found=fastPlan(next,second)
+                    if(found==null || !plan.agrees(found)) { release(next);rejected(token,"ONNX","TARGET_DISAGREEMENT",plan);return@confirmDetection }
+                    if(reviewTarget(token,next,found,"CONFIRM_OK")) return@confirmDetection
+                    main.postDelayed({ if(live(token)) fresh(token,next,found) },550)
+                }
+            } },550)
+        }
+    }
+    private fun fastPicker(token:Long,before:DebugSnapshot,tap:AgentPlan) {
+        scene(token) { frame,_ ->
+            detect(token,frame) { hits ->
+                val original=tap.box
+                val source=hits.filter { it.label=="tool_foice" }.singleOrNull()?.box
+                val diff=source?.let { AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,it),AgentFingerprint.local(frame.bitmap,it)) } ?: 0.0
+                val drag=AgentPlan(FarmGoal.HARVEST,"DRAG",source,original,tap.item,"visible sickle","Selected ripe crop harvested","ripe crop ${tap.item}")
+                val g=frame.geometry
+                val valid=original!=null && source!=null && g!=null && before.geometry==g && PickerGate.valid(source,original,diff) &&
+                    hits.any { ripeFor(it,tap.item) && original.agrees(it.box) } && drag.spec(g)!=null && wheatSupported(frame.bitmap,drag)
+                release(before)
+                if(!valid) { release(frame);trace("ONNX","PICKER_UNVERIFIED",drag);stop("Orak veya olgun ekin doğrulanamadı; tekrar dokunulmadı.");return@detect }
+                harvestPickerVerified=true;pickerItem=tap.item;stage(TaskStage.PICKER_VERIFIED)
+                if(invalidReason(drag)!=null) { release(frame);stop("Hasat görevi kapsam dışı.");return@detect }
+                if(reviewTarget(token,frame,drag,"CONFIRM_OK")) return@detect
+                main.postDelayed({ if(live(token)) fresh(token,frame,drag) },550)
+            }
+        }
+    }
+    private fun fastVerify(token:Long,before:DebugSnapshot,plan:AgentPlan) {
+        verificationFrame(token) { after ->
+            detect(token,after) { hits ->
+                val dst=plan.destination
+                val ok=dst!=null && before.geometry==after.geometry &&
+                    AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,dst),AgentFingerprint.local(after.bitmap,dst))>3.0 &&
+                    hits.any { it.label in setOf("empty_field","first_empty_field") && dst.agrees(it.box) } &&
+                    hits.none { ripeFor(it,plan.item) && dst.agrees(it.box) }
+                release(before);release(after)
+                trace("ONNX",if(ok) "HARVEST_VERIFIED" else "HARVEST_UNVERIFIED",plan,"sinceTapMs=${SystemClock.elapsedRealtime()-harvestOpenedAt}")
+                if(!ok) { stop("Hasat sonucu doğrulanamadı; tekrar edilmedi.");return@detect }
+                val key="harvest_success_"+plan.item
+                prefs.edit().putInt(key,(prefs.getInt(key,0)+1).coerceAtMost(1000000)).apply()
+                actions++;consecutiveRejects=0;lastReject="";recentScenes.remove(FarmTask.HARVEST)
+                defer(TaskStage.VERIFIED,TaskTiming.HARVEST_SUCCESS_MS)
+                changed("ONNX hasat doğrulandı • $actions")
+                again(token,1600)
+            }
         }
     }
     private fun learnedHarvest(frame:DebugSnapshot,previous:AgentPlan?=null):AgentPlan? {
@@ -494,6 +600,7 @@ class AutomationRunner(
                         lastReject="";consecutiveRejects=0;offset=0
                         // Refresh reference index, then take a new capture. Never replay the old plan.
                         activeTask?.let { recentScenes.remove(it) }
+                        if(harvestPickerVerified) { stop("Örnek kaydedildi. Orak menüsünü kapatıp yeniden başlat.");return@post }
                         main.postDelayed({ if(live(reviewToken)) prepare(reviewToken) },500)
                     }
                 }
@@ -618,9 +725,10 @@ class AutomationRunner(
         if(plan.harvestTap()) {
             harvestOpenedAt=SystemClock.elapsedRealtime()
             stage(TaskStage.FOLLOWUP)
-            needModel(token) { picker(token,before,plan) }
+            if(detector!=null) fastPicker(token,before,plan) else needModel(token) { picker(token,before,plan) }
             return
         }
+        if(detector!=null && plan.goal==FarmGoal.HARVEST) { fastVerify(token,before,plan);return }
         changed("Qwen sonucu doğruluyor…")
         verificationFrame(token) { after ->
             val destinationChanged=if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG") {
