@@ -69,11 +69,11 @@ class CloudBotApplication : Application() {
     val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
     private val yoloDelegate=lazy { com.bulut.cloudbot.vision.YoloEngine(this,errors) }
     val yoloVision by yoloDelegate
-    val qwenVision by lazy { com.bulut.cloudbot.vision.QwenVision(this,errors) }
 
     override fun onCreate() {
         super.onCreate()
         errors = ErrorJournal(this)
+        LegacyModelCleanup.run(this)
         if(android.os.Build.VERSION.SDK_INT>=30) Thread({
             runCatching {
                 val manager=getSystemService(android.app.ActivityManager::class.java) ?: return@runCatching

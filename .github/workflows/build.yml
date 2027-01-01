@@ -83,6 +83,9 @@ jobs:
           digest = hashlib.sha256(data).hexdigest()
           assert digest in Path("app/src/main/java/com/bulut/cloudbot/knowledge/FarmCatalog.kt").read_text()
           with ZipFile("app/build/outputs/apk/release/app-release.apk") as apk:
+              forbidden = ("qwen", "llama", "ggml", "libmtmd", ".gguf", "mmproj")
+              assert not any(any(token in name.lower() for token in forbidden) for name in apk.namelist()), "Retired runtime found in APK"
+              print("Retired runtime absent from APK.")
               assert apk.read("assets/knowledge/farm_catalog_v12.sqlite") == data
               model = apk.read("assets/cloudbot-yolo11n-717.onnx")
               assert len(model) == 11599339

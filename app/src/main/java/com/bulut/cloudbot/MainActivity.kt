@@ -27,7 +27,7 @@ import com.bulut.cloudbot.update.UpdatePhase
 import com.bulut.cloudbot.download.TransferService
 
 class MainActivity : Activity() {
-    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, QWEN, TASKS }
+    private enum class Page { HOME, SETTINGS, ERRORS, KNOWLEDGE, VISUAL, UPDATE, DETECTOR, TASKS }
     private val preferences by lazy { getSharedPreferences("cloudbot_ui", MODE_PRIVATE) }
     private var page = Page.HOME
     private var startupRecovery = false
@@ -46,10 +46,6 @@ class MainActivity : Activity() {
         if (resumed && !isFinishing && !isDestroyed && page == Page.UPDATE) render()
     }
     private val errors get() = (application as CloudBotApplication).errors
-    private val qwenChanged: () -> Unit = {
-        if (resumed && !isFinishing && !isDestroyed && page == Page.QWEN) render()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         mode = ThemeMode.from(preferences.getString("theme", null))
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -61,7 +57,7 @@ class MainActivity : Activity() {
                 "settings" -> Page.SETTINGS
                 "tasks" -> Page.TASKS
                 "errors" -> Page.ERRORS
-                "qwen" -> Page.QWEN
+                "detector" -> Page.DETECTOR
                 "update" -> Page.UPDATE
                 else -> Page.HOME
             }
@@ -74,7 +70,6 @@ class MainActivity : Activity() {
         }
         ui = CloudUi(this,dark)
         cloudApp.updates.addListener(updateChanged)
-        cloudApp.qwenVision.addListener(qwenChanged)
         val priorCrash = runCatching { errors.read().firstOrNull { it.code == ErrorCode.APP_CRASH } }.getOrNull()
         if (priorCrash != null && priorCrash.timeMillis > preferences.getLong("recovered_crash_at",0L)) {
             showStartupRecovery()
@@ -120,7 +115,6 @@ class MainActivity : Activity() {
         super.onStop()
     }
     override fun onDestroy() {
-        cloudApp.qwenVision.removeListener(qwenChanged)
         cropDialog?.dismiss()
         cloudApp.updates.removeListener(updateChanged)
         super.onDestroy()
@@ -249,8 +243,8 @@ class MainActivity : Activity() {
             renderKnowledge(shell)
         } else if (page == Page.VISUAL) {
             renderVisualLibrary(shell)
-        } else if (page == Page.QWEN) {
-            renderQwen(shell)
+        } else if (page == Page.DETECTOR) {
+            renderDetector(shell)
         } else if (page == Page.UPDATE) {
             renderUpdate(shell)
         } else if (page == Page.TASKS) {
@@ -318,9 +312,9 @@ class MainActivity : Activity() {
                 navigate(Page.VISUAL)
             })
             ui.add(shell.body,visuals)
-            val qwen = ui.card()
-            ui.add(qwen,ui.setting("Görsel yapay zekâ","YOLO · OpenCV · Qwen",R.drawable.ic_info) { navigate(Page.QWEN) })
-            ui.add(shell.body,qwen)
+            val detectorCard = ui.card()
+            ui.add(detectorCard,ui.setting("Görsel yapay zekâ","YOLO · OpenCV · OCR",R.drawable.ic_info) { navigate(Page.DETECTOR) })
+            ui.add(shell.body,detectorCard)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
             ui.add(appearance, ui.setting("Tema",mode.label,R.drawable.ic_moon) {
@@ -361,20 +355,9 @@ class MainActivity : Activity() {
         ui.attach(this,shell)
     }
 
-    private fun renderQwen(shell: CloudUi.Shell) {
-        val engine=cloudApp.qwenVision
-        val state=engine.state
-        ui.add(shell.body,ui.text("Görsel yapay zekâ",CloudTextStyle.TITLE))
+    private fun renderDetector(shell: CloudUi.Shell) {
+        ui.add(shell.body,ui.text("Görsel analiz",CloudTextStyle.TITLE))
         ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
-        val panel=ui.card()
-        ui.add(panel,ui.text("Qwen3-VL 2B • Gerektiğinde muhakeme",CloudTextStyle.SUBTITLE))
-        ui.add(panel,ui.text("Model yaklaşık 1,55 GB; APK dışında. İndirdikten sonra Hay Day açıkken buğday panelinden Başlat. Model oturum boyunca bellekte kalır."))
-        ui.add(panel,ui.text(state.text,CloudTextStyle.CAPTION))
-        if (!engine.supported) ui.add(panel,ui.text("Android 28+ ARM64 gereklidir."))
-        else if (state.busy) ui.add(panel,ui.button(if(engine.agentRunning) "Durdur" else "Duraklat",CloudKind.SECONDARY) { engine.cancel() })
-        else ui.add(panel,ui.button(if (engine.installed) "Modeli doğrula" else if(engine.partialAvailable) "İndirmeye devam et" else "Modeli indir") { engine.download();downloadNotifications() })
-        if(state.result.isNotBlank()) ui.add(panel,ui.text(state.result))
-        ui.add(shell.body,panel)
         val detector=cloudApp.yoloVision
         val yolo=ui.card()
         ui.add(yolo,ui.text("YOLO11n • Yerel refleks",CloudTextStyle.SUBTITLE))

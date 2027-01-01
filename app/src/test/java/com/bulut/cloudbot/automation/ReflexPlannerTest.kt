@@ -3,23 +3,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReflexPlannerTest {
-    private fun world(task:FarmTask,learned:Boolean=false,ripe:Boolean=false,fallback:Boolean=false)=
-        WorldState(task,1000L,intArrayOf(0),5,learned,ripe,fallback,0)
+    private fun world(task:FarmTask,learned:Boolean=false,ripe:Boolean=false)=
+        WorldState(task,1000L,intArrayOf(0),5,learned,ripe,0)
     @Test fun allTaughtTasksUseNoModel() {
         FarmTask.entries.filter { it!=FarmTask.HARVEST }.forEach {
-            assertEquals(it.name,AgentRoute.MEMORY,ReflexPlanner.choose(world(it,learned=true,fallback=false)))
-            assertEquals(it.name,AgentRoute.MEMORY,ReflexPlanner.choose(world(it,learned=true,fallback=true)))
+            assertEquals(it.name,AgentRoute.MEMORY,ReflexPlanner.choose(world(it,learned=true)))
         }
         assertEquals(AgentRoute.HARVEST,ReflexPlanner.choose(world(FarmTask.HARVEST,ripe=true)))
     }
-    @Test fun unknownNeverForcesModelAndReasoningIsExceptional() {
-        assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.PLANT)))
-        assertEquals(AgentRoute.REASON,ReflexPlanner.choose(world(FarmTask.PLANT,fallback=true)))
-        val b=FallbackBudget(2,100)
-        assertTrue(b.consume(FarmTask.PLANT,10));assertFalse(b.consume(FarmTask.PLANT,1000))
-        assertFalse(b.consume(FarmTask.TRUCK,99));assertTrue(b.consume(FarmTask.TRUCK,110))
-        assertFalse(b.consume(FarmTask.BOAT_SEND,1000))
-        b.reset();assertTrue(b.consume(FarmTask.PLANT,0))
+    @Test fun unknownTasksAlwaysWait() {
+        FarmTask.entries.forEach { assertEquals(it.name,AgentRoute.WAIT,ReflexPlanner.choose(world(it))) }
+        assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.HARVEST,learned=true)))
+        assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.PLANT,ripe=true)))
     }
     @Test fun plannerFindsLeastCostAlternativeAndRequiresPreconditions() {
         val actions=listOf(

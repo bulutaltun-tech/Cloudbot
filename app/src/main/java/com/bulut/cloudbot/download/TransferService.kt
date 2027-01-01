@@ -22,7 +22,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Explicit user-started foreground dataSync; never starts from boot. */
 class TransferService:Service() {
     companion object {
-        const val MODEL="model"
         const val UPDATE="update"
         private const val START="com.bulut.cloudbot.download.START"
         private const val PAUSE="com.bulut.cloudbot.download.PAUSE"
@@ -34,7 +33,7 @@ class TransferService:Service() {
         @Volatile var activeKind:String?=null
             private set
         @Synchronized fun start(context:Context,kind:String):Boolean {
-            if(kind !in listOf(MODEL,UPDATE) || gate.get() || pendingKind!=null) return false
+            if(kind!=UPDATE || gate.get() || pendingKind!=null) return false
             pendingKind=kind
             return try {
                 val i=Intent(context,TransferService::class.java).setAction(START).putExtra(KIND,kind)
@@ -71,7 +70,7 @@ class TransferService:Service() {
             } else if(kind==null) stopSelf(startId)
             return START_NOT_STICKY
         }
-        if(intent?.action!=START || k !in listOf(MODEL,UPDATE) || k==null) { stopSelf(startId);return START_NOT_STICKY }
+        if(intent?.action!=START || k==null || k!=UPDATE) { stopSelf(startId);return START_NOT_STICKY }
         if(pendingKind==k) pendingKind=null
         if(kind!=null) return START_NOT_STICKY
         if(!gate.compareAndSet(false,true)) { stopSelf(startId);return START_NOT_STICKY }
@@ -93,11 +92,11 @@ class TransferService:Service() {
         worker.execute {
             var outcome="complete"
             try {
-                if(k==MODEL) cloud.qwenVision.performDownload(token) else cloud.updates.performDownload(token)
+                cloud.updates.performDownload(token)
                 token.check()
             } catch(e:TransferPaused) { outcome="paused" }
-            catch(e:Exception) { outcome="failed";cloud.errors.record(if(k==MODEL) ErrorCode.QWEN_FAILED else ErrorCode.UPDATE_DOWNLOAD_FAILED,e) }
-            catch(e:OutOfMemoryError) { outcome="failed";cloud.errors.record(if(k==MODEL) ErrorCode.QWEN_FAILED else ErrorCode.UPDATE_DOWNLOAD_FAILED,e) }
+            catch(e:Exception) { outcome="failed";cloud.errors.record(ErrorCode.UPDATE_DOWNLOAD_FAILED,e) }
+            catch(e:OutOfMemoryError) { outcome="failed";cloud.errors.record(ErrorCode.UPDATE_DOWNLOAD_FAILED,e) }
             finally {
                 val result=outcome
                 main.post {
@@ -121,12 +120,12 @@ class TransferService:Service() {
             else PendingIntent.getService(this,code,i,flags)
     }
     private fun notification(k:String,p:TransferProgress,running:Boolean,resumable:Boolean=false):Notification {
-        val title=if(k==MODEL) "Qwen model indirmesi" else "CloudBot güncellemesi"
+        val title="CloudBot güncellemesi"
         val percent=if(p.total>0) (p.done*100/p.total).coerceIn(0,100).toInt() else 0
         val details=if(p.total>0) "$percent% • "+mb((p.total-p.done).coerceAtLeast(0))+" kaldı • "+mb(p.bytesPerSecond)+"/sn" else p.label
         val open=PendingIntent.getActivity(this,73,Intent(this,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("cloudbot.panel.page",if(k==MODEL) "qwen" else "update"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            .putExtra("cloudbot.panel.page","update"),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b=if(Build.VERSION.SDK_INT>=26) Notification.Builder(this,CHANNEL) else Notification.Builder(this)
         b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(details)
             .setStyle(Notification.BigTextStyle().bigText(p.label+"\n"+details)).setContentIntent(open)

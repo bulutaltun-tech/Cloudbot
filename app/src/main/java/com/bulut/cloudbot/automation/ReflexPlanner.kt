@@ -2,8 +2,8 @@ package com.bulut.cloudbot.automation
 
 /** Planning facts describe evidence, not assumed game progress. Effects are predicted
  * milestones only. The runner must independently observe every transition. */
-internal enum class AgentFact { OBSERVED, LEARNED, RIPE, FALLBACK_ALLOWED, PROPOSED, GROUNDED, DONE }
-internal enum class AgentRoute { MEMORY, HARVEST, REASON, WAIT }
+internal enum class AgentFact { OBSERVED, LEARNED, RIPE, PROPOSED, GROUNDED, DONE }
+internal enum class AgentRoute { MEMORY, HARVEST, WAIT }
 internal data class GoapAction(val id:String,val requires:Set<AgentFact>,val adds:Set<AgentFact>,val cost:Int,val route:AgentRoute?=null)
 internal data class GoapPath(val actions:List<GoapAction>,val cost:Int)
 internal object GoalPlanner {
@@ -64,7 +64,7 @@ internal class Recovery(private val primary:AgentNode,private val recovery:Agent
     override fun tick():NodeStatus = when(val status=primary.tick()) { NodeStatus.FAILURE -> recovery.tick();else -> status }
 }
 internal data class WorldState(val task:FarmTask,val observedAt:Long,val fingerprint:IntArray,
-    val candidates:Int,val learned:Boolean,val ripe:Boolean,val fallbackAllowed:Boolean,val stockKnown:Int,
+    val candidates:Int,val learned:Boolean,val ripe:Boolean,val stockKnown:Int,
     val objects:List<TrackedObservation> = emptyList(),
     val stock:Map<String,com.bulut.cloudbot.knowledge.InventoryObservation> = emptyMap(),
     val sceneChanged:Boolean=true)
@@ -72,30 +72,15 @@ internal object ReflexPlanner {
     private val actions=listOf(
         GoapAction("learned transition",setOf(AgentFact.OBSERVED,AgentFact.LEARNED),setOf(AgentFact.PROPOSED),1,AgentRoute.MEMORY),
         GoapAction("ripe crop reference",setOf(AgentFact.OBSERVED,AgentFact.RIPE),setOf(AgentFact.PROPOSED),2,AgentRoute.HARVEST),
-        GoapAction("exceptional reasoning",setOf(AgentFact.OBSERVED,AgentFact.FALLBACK_ALLOWED),setOf(AgentFact.PROPOSED),100,AgentRoute.REASON),
         GoapAction("independent grounding",setOf(AgentFact.PROPOSED),setOf(AgentFact.GROUNDED),1),
         GoapAction("fresh dispatch and observed verification",setOf(AgentFact.GROUNDED),setOf(AgentFact.DONE),1))
     fun choose(world:WorldState):AgentRoute {
         val facts=mutableSetOf(AgentFact.OBSERVED)
-        if(world.learned) facts.add(AgentFact.LEARNED)
-        if(world.ripe) facts.add(AgentFact.RIPE)
-        if(world.fallbackAllowed) facts.add(AgentFact.FALLBACK_ALLOWED)
+        if(world.task!=FarmTask.HARVEST && world.learned) facts.add(AgentFact.LEARNED)
+        if(world.task==FarmTask.HARVEST && world.ripe) facts.add(AgentFact.RIPE)
         return GoalPlanner.solve(facts,setOf(AgentFact.DONE),actions)?.actions?.firstOrNull()?.route ?: AgentRoute.WAIT
     }
 }
-/** One exceptional reasoning attempt per observed scene, bounded across a session. */
-internal class FallbackBudget(private val limit:Int=3,private val cooldownMs:Long=90000L) {
-    private val used=mutableSetOf<FarmTask>()
-    private var last:Long?=null
-    private var count=0
-    fun allowed(task:FarmTask,now:Long)=count<limit && task !in used && (last?.let { now-it>=cooldownMs } ?: true)
-    fun consume(task:FarmTask,now:Long):Boolean {
-        if(!allowed(task,now)) return false
-        used.add(task);last=now;count++;return true
-    }
-    fun reset(){used.clear();last=null;count=0}
-}
-
 internal object TransitionGate {
     fun distinct(scene:Double,target:Double)=scene.isFinite() && target.isFinite() && scene>=1.5 && target>=8.0
     fun matchesResult(scene:Double,source:Double,dest:Double)=scene in 0.0..4.0 && source in 0.0..5.0 && dest in 0.0..5.0

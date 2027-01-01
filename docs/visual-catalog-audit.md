@@ -37,7 +37,7 @@ reference count is zero. The two calibration BLOBs are diagnostic-only.
 No private phone reference files were inspected.
 
 The existing SceneCatalog reads local references, and the OpenCV scene pipeline
-exposes bounded candidates to the Qwen planner. SceneModels limits each reference
+exposes bounded candidates to the reflex planner. SceneModels limits each reference
 page to four; scaling this to thousands of references needs real performance
 testing, not a higher cap by default.
 

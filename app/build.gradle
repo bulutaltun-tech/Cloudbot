@@ -38,16 +38,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    sourceSets {
-        main.jniLibs.srcDir file("$buildDir/generated/qwen/jniLibs")
-        main.assets.srcDir file("$buildDir/generated/qwen/assets")
-    }
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging true
-            keepDebugSymbols += ['**/libcloudbot_qwen.so']
-        }
-    }
 }
 dependencies {
     implementation 'org.opencv:opencv:5.1.0'
@@ -56,16 +46,6 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
-
-// Pin and verify only the CPU multimodal runtime; model weights remain outside the APK.
-def qwenRuntimeDir = layout.buildDirectory.dir('generated/qwen')
-tasks.register('prepareQwenRuntime', Exec) {
-    inputs.file rootProject.file('scripts/prepare_qwen_runtime.py')
-    outputs.dir qwenRuntimeDir
-    commandLine 'python3', rootProject.file('scripts/prepare_qwen_runtime.py').absolutePath, qwenRuntimeDir.get().asFile.absolutePath
-}
-tasks.named('preBuild').configure { dependsOn 'prepareQwenRuntime' }
-
 
  // Private build: reject missing or altered embedded YOLO weights before packaging.
 def embeddedYolo = file('src/main/assets/cloudbot-yolo11n-717.onnx')

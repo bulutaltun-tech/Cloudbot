@@ -45,6 +45,10 @@ internal class HarvestMemory(context: Context) {
         prefs.edit().putString("samples",JSONArray((listOf(s)+old).take(16).map(::encode)).toString()).apply()
         return true
     }
+    @Synchronized fun hasPickerExample(item:String,crop:AgentBox,frame:DebugSnapshot):Boolean {
+        val g=frame.geometry ?: return false
+        return load().any { it.item==item && it.width==g.width && it.height==g.height && it.crop.agrees(crop) }
+    }
     /** Use only the same layout, same crop, a newly appeared identical tool, and a unique match. */
     @Synchronized fun picker(item:String,crop:AgentBox,preTap:DebugSnapshot,picker:DebugSnapshot):AgentBox? {
         val g=picker.geometry ?: return null

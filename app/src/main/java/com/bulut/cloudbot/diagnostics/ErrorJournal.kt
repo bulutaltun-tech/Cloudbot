@@ -71,7 +71,7 @@ class ErrorJournal(context: Context) {
             val item = array.getJSONObject(index)
             ErrorEntry(
                 item.getLong("time"),
-                ErrorCode.valueOf(item.getString("code")),
+                ErrorCode.valueOf(if(item.getString("code")=="QWEN_FAILED") "LEGACY_MODEL_FAILED" else item.getString("code")),
                 item.getString("trace").take(ErrorTrace.MAX_CHARS),
                 item.optLong("build", -1L).takeIf { it > 0 }
             )
