@@ -63,7 +63,9 @@ class CloudAccessService : AccessibilityService() {
         val targetPackage: String? get() = service?.target
         fun addListener(listener: () -> Unit) { listeners.add(listener) }
         fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
-        private fun notifyListeners() { listeners.toList().forEach { it() } }
+        private fun notifyListeners() { listeners.toList().forEach { listener ->
+            try { listener() } catch(e:Exception) { service?.journal?.record(ErrorCode.OVERLAY_FAILED,e) }
+        } }
         fun activePackage(): String? = service?.foregroundPackage()
         val captureSupported get() = Build.VERSION.SDK_INT >= 30
         /** The caller owns the reference bitmap until the asynchronous result is delivered. */
@@ -120,6 +122,7 @@ class CloudAccessService : AccessibilityService() {
             else instance.requestCapture(expectedPackage,result)
         }
         fun startSession(): Boolean = service?.begin() == true
+        fun startObservation(): Boolean = service?.begin(true) == true
         fun resumeSession(): Boolean = service?.resume() == true
         fun pauseSession(): Boolean = service?.pause() == true
         fun stopSession(): Boolean { service?.end(); return true }
@@ -134,6 +137,7 @@ class CloudAccessService : AccessibilityService() {
     private var analyzing = false
     private var target: String? = null
     private var paused = false
+    private var observationOnly = false
     private var busy = false
     private var epoch = 0L
     private var captureSerial = 0L
@@ -213,11 +217,13 @@ class CloudAccessService : AccessibilityService() {
         return !keyguard.isKeyguardLocked
     }
 
-    private fun begin(): Boolean {
+    private fun begin(observe:Boolean=false): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper() || busy || target != null) { lifecycle("BEGIN_BLOCKED");return false }
         val pkg = foregroundPackage() ?: run { lifecycle("ROOT_UNAVAILABLE");return false }
         if (!allowed(pkg)) { lifecycle("TARGET_BLOCKED");return false }
+        if(observe && pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) return false
         target = pkg
+        observationOnly = observe
         paused = false
         epoch++
         lifecycle("SESSION_STARTED")
@@ -239,6 +245,7 @@ class CloudAccessService : AccessibilityService() {
     }
     private fun end() {
         target = null
+        observationOnly = false
         paused = false
         epoch++
         cancelCapture?.invoke()
@@ -251,6 +258,7 @@ class CloudAccessService : AccessibilityService() {
         val denied=when {
             Looper.myLooper() != Looper.getMainLooper() -> "WRONG_THREAD"
             service !== this -> "DISCONNECTED"
+            observationOnly -> "OBSERVATION_ONLY"
             paused -> "PAUSED"
             busy -> "GESTURE_BUSY"
             analyzing -> "VISION_BUSY"
@@ -674,5 +682,6 @@ class CloudAccessService : AccessibilityService() {
         try { callback(completed) } catch (e: Exception) { journal.record(ErrorCode.GESTURE_FAILED,e) }
     }
 }
+
 
 

@@ -63,6 +63,7 @@ class OverlayService : Service() {
         override fun stop() = CloudAccessService.stopSession()
     })
     private val accessChanged: () -> Unit = {
+        cancelTeaching()
         taskRunner.stop("Erişilebilirlik veya hedef değişti; görev durdu.")
         if (!CloudAccessService.connected || CloudAccessService.targetPackage == null) controls.reset()
         controlError = false
@@ -103,6 +104,100 @@ class OverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
 
     private var taskStatus: String? = null
+    private var teaching=false
+    private var teachingBusy=false
+    private var teachingSaving=false
+    private var teachingGeneration=0L
+    private val teachingFrames=mutableListOf<DebugSnapshot>()
+    private fun cancelTeaching() {
+        if(!teaching) return
+        teaching=false;teachingBusy=false;teachingGeneration++
+        teachingFrames.forEach { it.release() };teachingFrames.clear()
+        CloudAccessService.stopSession()
+    }
+    private fun startTeaching() {
+        if(closing || teachingSaving || taskRunner.running || controls.state!=AutomationControls.State.IDLE || testingCapture || testingVision) return
+        if(!CloudAccessService.startObservation()) {
+            taskStatus="Öğretme için Hay Day ön planda ve erişilebilirlik bağlı olmalı."
+            safelyShow(true);return
+        }
+        teaching=true;teachingGeneration++
+        safelyShow(true)
+    }
+    private fun teachingCapture() {
+        if(!teaching || teachingBusy || teachingFrames.size>=3) return
+        teachingBusy=true
+        val token=teachingGeneration
+        safelyShow(false)
+        main.postDelayed({
+            if(!teaching || token!=teachingGeneration || closing) return@postDelayed
+            CloudAccessService.capture(com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) { captured,reason ->
+                if(!teaching || token!=teachingGeneration) return@capture
+                teachingBusy=false
+                val shot=captured?.let { DebugSnapshot.copy(it) }
+                if(shot==null || (teachingFrames.isNotEmpty() && teachingFrames.first().geometry!=shot.geometry)) {
+                    shot?.release();cancelTeaching();taskStatus="Öğretme durdu: ${reason?.name ?: "ekran değişti"}";safelyShow(true);return@capture
+                }
+                teachingFrames.add(shot)
+                if(teachingFrames.size==3) showTeachingReview()
+                else safelyShow(true)
+            }
+        },650)
+    }
+    private fun showTeachingReview() {
+        if(!teaching || teachingFrames.size!=3) return
+        try {
+            detach()
+            expanded=true
+            val bounds=usableBounds()
+            val lp=layout(true).apply { width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top }
+            val view=ui.teachingPreview(teachingFrames[1]) { source,crop ->
+                if(!teaching) return@teachingPreview
+                if(source==null || crop==null) { cancelTeaching();safelyShow(true);return@teachingPreview }
+                val frames=teachingFrames.toList()
+                val pre=frames[0];val picker=frames[1];val after=frames[2]
+                val diff=com.bulut.cloudbot.automation.AgentFingerprint.difference(
+                    com.bulut.cloudbot.automation.AgentFingerprint.local(pre.bitmap,source),
+                    com.bulut.cloudbot.automation.AgentFingerprint.local(picker.bitmap,source))
+                val wheat=IntArray(25) { i ->
+                    val x=(crop.x+(i%5-2)*(crop.x2-crop.x1)*.06)*pre.bitmap.width/1000
+                    val y=(crop.y+(i/5-2)*(crop.y2-crop.y1)*.06)*pre.bitmap.height/1000
+                    pre.bitmap.getPixel(x.toInt().coerceIn(0,pre.bitmap.width-1),y.toInt().coerceIn(0,pre.bitmap.height-1))
+                }
+                val valid=com.bulut.cloudbot.automation.PickerGate.valid(source,crop,diff) &&
+                    com.bulut.cloudbot.automation.WheatCue.supports(wheat)
+                if(!valid) { cancelTeaching();taskStatus="Öğretme reddedildi: yeni orak doğrulanamadı.";safelyShow(true);return@teachingPreview }
+                teachingFrames.clear();cancelTeaching()
+                teachingSaving=true
+                taskStatus="Öğretme örneği kaydediliyor…"
+                safelyShow(true)
+                val app=application as CloudBotApplication
+                val generation=teachingGeneration
+                app.visualReferences.worker.execute {
+                    val ok=try {
+                        val g=pre.geometry
+                        val region=com.bulut.cloudbot.vision.learningRegion(crop,pre.bitmap.width,pre.bitmap.height)
+                        val stored=g!=null && region!=null && app.harvestMemory.save("wheat",source,crop,picker,after)
+                        if(stored && region!=null) app.visualLearning.save(pre.bitmap,com.bulut.cloudbot.vision.LearningDecision(region,
+                            com.bulut.cloudbot.vision.LearningLabel("wheat","Buğday"),com.bulut.cloudbot.vision.LearningState.RIPE,false))
+                        stored
+                    } catch(e:Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
+                    catch(e:OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e);false }
+                    finally { frames.forEach { it.release() } }
+                    main.post {
+                        teachingSaving=false
+                        if(!closing && generation==teachingGeneration) {
+                            taskStatus=if(ok) "Öğretme kaydedildi • Hasat davranışı" else "Öğretme kaydedilemedi; sonuç yeterince farklı değil."
+                            errors.recordAgent("TEACH","reason="+(if(ok) "SAVED" else "REJECTED"))
+                            if(expanded) safelyShow(true)
+                        }
+                    }
+                }
+            }
+            windowManager.addView(view,lp);attached=view;params=lp;panelReady=true
+        } catch(e:Exception) { cancelTeaching();fail(ErrorCode.OVERLAY_FAILED,e) }
+    }
+
     private var reviewVisible=false
     private var restoreOnTaskStop=false
     private var recoveringWindow=false
@@ -231,7 +326,14 @@ class OverlayService : Service() {
             controls.state == AutomationControls.State.PAUSED -> "Dokunma duraklatıldı"
             else -> "Dokunma hazır\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
-        val view = if (panel) ui.wheatPanel(status,
+        val view = if(panel && teaching) ui.teachingPanel(
+            when(teachingFrames.size) {
+                0 -> "Olgun bir buğday seçmeden önce ekranı kaydet."
+                1 -> "Oyuna dön, aynı buğdaya dokunarak orağı aç. Sonra bu aşamayı kaydet."
+                2 -> "Oyuna dön, orağı aynı buğdaya sürükle. Hasat bitince sonucu kaydet."
+                else -> "Örnek hazırlanıyor."
+            },!teachingBusy,{ teachingCapture() },{ safelyShow(false) },{ cancelTeaching();safelyShow(true) })
+        else if (panel) ui.wheatPanel(status,
             if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
             controls.canStart && CloudAccessService.connected,controls.canPause,controls.canStop,
             { performControl(true) { controls.startOrResume() } },
@@ -246,7 +348,8 @@ class OverlayService : Service() {
             sceneStatus, { testScene() },
             debugEnabled, { debugEnabled = !debugEnabled; safelyShow(true) },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            taskRunner.running,taskStatus,{ toggleTask() },{ openPage("tasks") })
+            taskRunner.running,taskStatus,{ toggleTask() },{ openPage("tasks") },
+            controls.state==AutomationControls.State.IDLE && CloudAccessService.connected && !testingCapture && !testingVision && !teachingSaving,{ startTeaching() })
         else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
         val lp = layout(panel)
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -261,7 +364,9 @@ class OverlayService : Service() {
                         recoveringWindow=true
                         main.post {
                             if (!closing && attached === v && !v.isAttachedToWindow) {
+                                cancelTeaching()
                                 taskRunner.stop("Yüzen pencere bağlantısı kesildi; görev durdu.")
+                                CloudAccessService.stopSession();controls.reset()
                                 errors.record(ErrorCode.OVERLAY_FAILED,IllegalStateException("Overlay window detached unexpectedly"))
                                 attached=null;params=null
                                 safelyShow(true)
@@ -677,6 +782,7 @@ class OverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        cancelTeaching()
         if (reviewVisible) taskRunner.stop("Ekran yönü değişti; görsel onay iptal edildi.")
         if (attached != null) safelyShow(expanded)
     }
@@ -700,6 +806,7 @@ class OverlayService : Service() {
     private fun closePanel() {
         restoreOnTaskStop=false
         closing=true
+        cancelTeaching()
         taskRunner.stop()
         panelReady = false
         closing = true
@@ -711,6 +818,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         restoreOnTaskStop=false
         closing=true
+        cancelTeaching()
         taskRunner.stop()
         panelReady = false
         closing = true
@@ -726,6 +834,7 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 }
+
 
 
 

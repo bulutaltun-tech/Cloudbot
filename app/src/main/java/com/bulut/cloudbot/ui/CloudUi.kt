@@ -114,7 +114,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    ocrStatus: String?, ocr: () -> Unit,
                    sceneStatus: String?, scene: () -> Unit,
                    debugEnabled: Boolean, debugToggle: () -> Unit,
-                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit, manageTasks: () -> Unit): View {
+                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit, manageTasks: () -> Unit, teachEnabled:Boolean=false, teach:()->Unit={}): View {
         val panel = card()
         val header = row()
         header.addView(icon(R.drawable.ic_wheat, palette.primary))
@@ -138,6 +138,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
             LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
         add(panel,controls,CloudTokens.smallSpacing)
         add(panel,button("Görev yönetimi",CloudKind.SECONDARY,CloudSize.SMALL,manageTasks),CloudTokens.smallSpacing)
+        add(panel,control("Öğretme modu • Hasat",CloudKind.SECONDARY,teachEnabled,teach),CloudTokens.smallSpacing)
         add(panel,control("Ekranı test et",CloudKind.SECONDARY,captureEnabled,capture),CloudTokens.smallSpacing)
         if (captureStatus != null) add(panel,text(captureStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("OpenCV testi",CloudKind.SECONDARY,visionEnabled,vision),CloudTokens.smallSpacing)
@@ -158,6 +159,69 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         add(panel,button("Paneli kapat",CloudKind.SECONDARY,CloudSize.SMALL,close),0)
         return ScrollView(ctx).apply { addView(panel); isFillViewport = true }
     }
+    fun teachingPanel(message:String,ready:Boolean,next:()->Unit,collapse:()->Unit,cancel:()->Unit):View {
+        val panel=card()
+        add(panel,text("Öğretme • Buğday hasadı",CloudTextStyle.SUBTITLE))
+        add(panel,text(message))
+        add(panel,button("Bu aşamayı kaydet",action=next).apply { isEnabled=ready })
+        add(panel,button("Oyuna dön",CloudKind.SECONDARY,action=collapse))
+        add(panel,button("İptal",CloudKind.DANGER,action=cancel))
+        return ScrollView(ctx).apply { addView(panel) }
+    }
+
+    /** Annotate two tight rectangles on the frozen picker image, never on the live game. */
+    internal fun teachingPreview(frame:com.bulut.cloudbot.vision.DebugSnapshot,
+        done:(com.bulut.cloudbot.automation.AgentBox?,com.bulut.cloudbot.automation.AgentBox?)->Unit):View {
+        val root=column().apply { setBackgroundColor(palette.background) }
+        val hint=text("Önce orak simgesinin çevresini çiz.",CloudTextStyle.SUBTITLE)
+        val boxes=mutableListOf<com.bulut.cloudbot.automation.AgentBox>()
+        val area=android.graphics.RectF()
+        val paint=android.graphics.Paint(3)
+        val image=object:View(ctx) {
+            var sx=0f;var sy=0f
+            override fun onDraw(c:android.graphics.Canvas) {
+                if(frame.bitmap.isRecycled) return
+                val b=frame.bitmap
+                val scale=minOf(width.toFloat()/b.width,height.toFloat()/b.height)
+                val w=b.width*scale;val h=b.height*scale
+                area.set((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2)
+                paint.style=android.graphics.Paint.Style.FILL
+                c.drawBitmap(b,null,area,paint)
+                boxes.forEachIndexed { i,q ->
+                    paint.color=if(i==0) palette.primary else CloudTokens.learningMark
+                    paint.style=android.graphics.Paint.Style.STROKE;paint.strokeWidth=dp(3).toFloat()
+                    c.drawRect(area.left+q.x1*area.width()/1000,area.top+q.y1*area.height()/1000,
+                        area.left+q.x2*area.width()/1000,area.top+q.y2*area.height()/1000,paint)
+                }
+            }
+            override fun onTouchEvent(e:android.view.MotionEvent):Boolean {
+                if(area.isEmpty || boxes.size>=2) return true
+                when(e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { sx=e.x;sy=e.y;return area.contains(sx,sy) }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if(!area.contains(e.x,e.y)) return true
+                        fun x(v:Float)=((v-area.left)*1000/area.width()).toInt()
+                        fun y(v:Float)=((v-area.top)*1000/area.height()).toInt()
+                        val q=com.bulut.cloudbot.automation.AgentBox(x(minOf(sx,e.x)),y(minOf(sy,e.y)),x(maxOf(sx,e.x)),y(maxOf(sy,e.y)))
+                        if(q.valid() && q.x2-q.x1<=180 && q.y2-q.y1<=220) {
+                            boxes.add(q);hint.text=if(boxes.size==1) "Şimdi hasat ettiğin tek olgun buğday tarlasını çiz." else "İki alan doğruysa başarılı hasadı onayla."
+                            invalidate()
+                        } else hint.text="Küçük, geçerli bir nesne kutusu çiz."
+                    }
+                }
+                return true
+            }
+        }
+        add(root,hint)
+        root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
+        val actions=row()
+        actions.addView(button("Sıfırla",CloudKind.SECONDARY,action={boxes.clear();hint.text="Orak simgesini çiz.";image.invalidate()}),LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("İptal",CloudKind.DANGER,action={done(null,null)}),LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(button("Başarılı hasadı onayla",action={if(boxes.size==2) done(boxes[0],boxes[1])}),LinearLayout.LayoutParams(0,-2,2f))
+        add(root,actions)
+        return root
+    }
+
     /** Frozen screenshot + magnified crop share the exact selected pixel bounds.
      * No gestures are forwarded to the underlying screen. */
     fun learningPreview(request: com.bulut.cloudbot.vision.LearningReview,
@@ -648,4 +712,5 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         d.window?.setLayout(dp(minOf(420,(ctx.resources.configuration.screenWidthDp-32).coerceAtLeast(1))),-2)
     }
 }
+
 

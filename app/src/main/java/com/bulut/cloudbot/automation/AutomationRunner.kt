@@ -55,6 +55,7 @@ class AutomationRunner(
         AgentCatalogAliases(db?.items.orEmpty().map { i -> CatalogAlias(i.id,listOfNotNull(i.name,i.wikiName)+(if(i.kind=="crop") listOf(i.name+" crop",i.name+" seed") else emptyList())) }+
             db?.domains.orEmpty().map { CatalogAlias(it.id,listOf(it.name)) })
     }
+    private val behavior get()=app.harvestMemory
     private val prefs=app.getSharedPreferences("qwen_agent_history",android.content.Context.MODE_PRIVATE)
 
     fun start() {
@@ -63,8 +64,7 @@ class AutomationRunner(
             changed("Qwen yalnızca Hay Day ekranında başlatılır.");return
         }
         if(app.tasks.selected().isEmpty()) { changed("Önce Görev yönetiminden görev seç.");return }
-        if(!engine.installed) { changed("Önce Ayarlar > Görsel yapay zekâ modelini indir.");return }
-        if(!engine.supported || !engine.safe()) { changed("ARM64/RAM/sıcaklık koşulları sağlanmadı.");return }
+        if(!engine.safe()) { changed("RAM/sıcaklık koşulları sağlanmadı.");return }
         running=true;modelReady=false;modelStarting=false;learningPending=false;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;last="No previous action.";offset=0
         app.tasks.resetInterrupted();activeTask=null;pickerItem=null;followups=0;recentScenes.clear()
         val token=++generation
@@ -77,6 +77,7 @@ class AutomationRunner(
         if(!live(token)) return
         if(modelReady && engine.agentRunning) { done();return }
         if(modelStarting) { stop("Model hazırlama çakışması.");return }
+        if(!engine.installed || !engine.supported) { stop("Refleks eşleşmedi; mevcut Qwen modeli hazır değil.");return }
         modelStarting=true
         val at=SystemClock.elapsedRealtime()
         changed("Gerekli görsel muhakeme için Qwen hazırlanıyor…")
@@ -260,15 +261,11 @@ class AutomationRunner(
                     return@scene
                 }
             }
-            if(!modelReady) {
-                release(first)
-                needModel(token) { cycle(token) }
-                return@scene
-            }
             val previous=recentScenes[task]
             if(!harvestPickerVerified && previous!=null && TaskTiming.suppressSameScene(now,previous.first,AgentFingerprint.difference(previous.second,finger))) {
                 release(first);trace("QUEUE","UNCHANGED_SCENE");defer(TaskStage.WAIT,TaskTiming.WAIT_MS);again(token,1000);return@scene
             }
+            if(!modelReady) { release(first);needModel(token) { cycle(token) };return@scene }
             recentScenes[task]=now to finger
             val step=if(harvestPickerVerified) "Only DRAG from visible sickle to a ripe ${pickerItem} tile. Never tap the crop again." else task.instruction
             val prompt="$rules\n$format\nActive user task: ${task.name}. Only goal ${task.goal} or WAIT. $step.\nLast: $last\n"+context(result)
@@ -570,6 +567,23 @@ class AutomationRunner(
             if(original==null || before.geometry!=frame.geometry) {
                 release(before);release(frame);stop("Orak için ekran geometrisi değişti.");return@scene
             }
+            val remembered=behavior.picker(tap.item,original,before,frame)
+            if(remembered!=null) {
+                val drag=AgentPlan(FarmGoal.HARVEST,"DRAG",remembered,original,tap.item,"visible sickle","Selected ripe crop harvested","ripe crop ${tap.item}")
+                if(drag.spec(frame.geometry!!)!=null && wheatSupported(frame.bitmap,drag)) {
+                    release(before)
+                    harvestPickerVerified=true;pickerItem=tap.item;stage(TaskStage.PICKER_VERIFIED)
+                    trace("REFLEX","MEMORY_PICKER",drag)
+                    if(invalidReason(drag)!=null) { release(frame);stop("Hasat görevi kapsam dışı.");return@scene }
+                    if(reviewTarget(token,frame,drag,"CONFIRM_OK")) return@scene
+                    main.postDelayed({ if(live(token)) fresh(token,frame,drag) },550)
+                    return@scene
+                }
+            }
+            needModel(token) { locatePicker(token,before,tap,frame,original) }
+        }
+    }
+    private fun locatePicker(token:Long,before:DebugSnapshot,tap:AgentPlan,frame:DebugSnapshot,original:AgentBox) {
             val at=SystemClock.elapsedRealtime()
             val prompt="""Find ONLY the visible harvest sickle/scythe tool icon newly opened by selecting a ripe ${tap.item} crop. Return {"safe":true,"missing":false,"bbox_2d":[left,top,right,bottom]} using integers 0..1000 on this image. Tight icon bounds only, not the crop or whole picker. If no unmistakable sickle, or purchase/currency/dialog UI is visible, return {"missing":true}."""
             // Parse the source as a bounded single box; destination is independently retained.
@@ -599,7 +613,6 @@ class AutomationRunner(
                 trace("CONFIRM","PICKER_AND_PRIOR_CROP",drag)
                 main.postDelayed({ if(live(token)) fresh(token,frame,drag) },550)
             }) { release(before);release(frame);stop("Orak çıkarımı başlatılamadı.") }
-        }
     }
 
     private fun verificationFrame(token:Long,done:(DebugSnapshot)->Unit) {
@@ -618,16 +631,26 @@ class AutomationRunner(
         if(plan.harvestTap()) {
             harvestOpenedAt=SystemClock.elapsedRealtime()
             stage(TaskStage.FOLLOWUP)
-            needModel(token) { picker(token,before,plan) }
+            picker(token,before,plan)
             return
         }
-        changed("Qwen sonucu doğruluyor…")
+        changed("Sonuç görsel hafızayla doğrulanıyor…")
+        verifyWithModel(token,before,plan)
+    }
+    private fun verifyWithModel(token:Long,before:DebugSnapshot,plan:AgentPlan) {
         verificationFrame(token) { after ->
             val destinationChanged=if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG") {
                 plan.destination?.let { AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,it),AgentFingerprint.local(after.bitmap,it))>3.0 }==true
             } else true
             val changedPixels=destinationChanged && before.geometry==after.geometry && (AgentFingerprint.difference(AgentFingerprint.screen(before.bitmap),AgentFingerprint.screen(after.bitmap))>1.5 ||
                 (plan.box?.let { AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,it),AgentFingerprint.local(after.bitmap,it))>3.0 }==true))
+            if(changedPixels && plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG" && plan.box!=null && plan.destination!=null &&
+                behavior.verifies(plan.item,plan.box,plan.destination,before,after)) {
+                trace("VERIFY","MEMORY_MATCH",plan)
+                finishVerification(token,before,after,plan,true,learn=false)
+                return@verificationFrame
+            }
+            needModel(token) {
             val prompt="Compare image 1 BEFORE and image 2 AFTER. Executed ${plan.goal} on ${plan.evidence}. Expected: ${plan.expected}. Did that exact visible result occur? Do not infer from a touch or ambiguous change. Return JSON {\"verified\":true} only if visible evidence proves it; otherwise {\"verified\":false}."
             val at=SystemClock.elapsedRealtime()
             if(!engine.infer(listOf(before.bitmap,after.bitmap),prompt,64) { raw ->
@@ -635,12 +658,24 @@ class AutomationRunner(
                 val modelVerified=raw?.let { AgentPlan.obj(it)?.opt("verified")==true }==true
                 val ok=changedPixels && modelVerified
                 trace("VERIFY",if(ok) "OK" else if(!changedPixels) "NO_PIXEL_CHANGE" else "MODEL_UNVERIFIED",plan,"ms=${SystemClock.elapsedRealtime()-at} model=${if(modelVerified) 1 else 0} pixels=${if(changedPixels) 1 else 0}")
+                finishVerification(token,before,after,plan,ok)
+            }) { release(before);release(after);stop("Sonuç çıkarımı başlatılamadı.") }
+            }
+        }
+    }
+    private fun finishVerification(token:Long,before:DebugSnapshot,after:DebugSnapshot,plan:AgentPlan,ok:Boolean,learn:Boolean=true) {
+                if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG" && plan.box!=null && plan.destination!=null) {
+                    if(ok && learn) {
+                        val stored=behavior.save(plan.item,plan.box,plan.destination,before,after)
+                        trace("MEMORY",if(stored) "TRANSITION_SAVED" else "TRANSITION_NOT_DISTINCT",plan)
+                    } else if(!ok) behavior.retire(plan.item,plan.box,plan.destination,before)
+                }
                 release(before);release(after)
                 val key=if(ok) "verified" else "failed"
                 prefs.edit().putInt(key,(prefs.getInt(key,0)+1).coerceAtMost(1000000)).apply()
                 if(!ok) {
                     app.errors.record(ErrorCode.DECISION_FAILED,IllegalStateException("Qwen action result unverified"))
-                    stop("İşlem sonucu doğrulanamadı; tekrar edilmedi.");return@infer
+                    stop("İşlem sonucu doğrulanamadı; tekrar edilmedi.");return
                 }
                 if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG") {
                     val memory="harvest_success_"+plan.item
@@ -657,8 +692,5 @@ class AutomationRunner(
                 if(actions%8==0 && (index?.references?.size ?: 0)>4) {
                     offset+=4;main.postDelayed({ if(live(token)) prepare(token) },1800)
                 } else again(token,if(plan.goal==FarmGoal.HARVEST) 1600 else 1800)
-            }) { release(before);release(after);stop("Sonuç çıkarımı başlatılamadı.") }
-        }
     }
 }
-

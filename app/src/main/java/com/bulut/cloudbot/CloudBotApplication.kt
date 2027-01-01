@@ -40,6 +40,8 @@ class CloudBotApplication : Application() {
         catch (e: Exception) { errors.record(ErrorCode.KNOWLEDGE_FAILED,e); null }
     }
 
+    internal val harvestMemory by lazy { com.bulut.cloudbot.automation.HarvestMemory(this) }
+
     val tasks by lazy { com.bulut.cloudbot.automation.TaskStore(this) }
 
     val inventory by lazy { com.bulut.cloudbot.knowledge.InventoryStore(this) }
@@ -94,3 +96,4 @@ class CloudBotApplication : Application() {
         }
     }
 }
+
