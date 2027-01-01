@@ -83,7 +83,8 @@ class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var overlayContext: Context
     private lateinit var ui: CloudUi
-    private var attached: View? = null
+    private val windowOwner=OverlayWindowOwner<View>()
+    private val attached: View? get()=windowOwner.current
     private var params: WindowManager.LayoutParams? = null
     private var expanded = false
     private var closing = false
@@ -209,7 +210,7 @@ class OverlayService : Service() {
                     }
                 }
             }
-            windowManager.addView(view,lp);attached=view;params=lp;panelReady=true
+            attachWindow(view,lp)
         } catch(e:Exception) { cancelTeaching();fail(ErrorCode.OVERLAY_FAILED,e) }
     }
 
@@ -246,13 +247,17 @@ class OverlayService : Service() {
                     }
                 }
             }
-            windowManager.addView(view,lp);attached=view;params=lp;panelReady=true
+            attachWindow(view,lp)
         } catch(e:Exception) { cancelTeaching();fail(ErrorCode.OVERLAY_FAILED,e) }
     }
 
     private var reviewVisible=false
     private var restoreOnTaskStop=false
-    private var recoveringWindow=false
+    private var runnerRefresh:Runnable?=null
+    private fun cancelRunnerRefresh() {
+        runnerRefresh?.let { main.removeCallbacks(it) }
+        runnerRefresh=null
+    }
     private val taskRunner: com.bulut.cloudbot.automation.AutomationRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
@@ -265,14 +270,20 @@ class OverlayService : Service() {
             }
         }, { request, done -> showLearning(request,done) }, { dismissLearning() }) { status ->
             taskStatus = status
-            main.post {
-                if (!closing && !reviewVisible) {
-                    if (restoreOnTaskStop && !taskRunner.running) {
-                        restoreOnTaskStop=false
-                        safelyShow(true)
-                    } else if (expanded && attached != null) safelyShow(true)
-                    else attached?.contentDescription="CloudBot • $status • Kontrol panelini aç"
+            cancelRunnerRefresh()
+            if (!closing) {
+                val refresh=Runnable {
+                    runnerRefresh=null
+                    if (!closing && !reviewVisible) {
+                        if (restoreOnTaskStop && !taskRunner.running) {
+                            restoreOnTaskStop=false
+                            safelyShow(true)
+                        } else if (expanded && attached != null) safelyShow(true)
+                        else attached?.contentDescription="CloudBot • $taskStatus • Kontrol panelini aç"
+                    }
                 }
+                runnerRefresh=refresh
+                main.post(refresh)
             }
         }
     }
@@ -371,6 +382,10 @@ class OverlayService : Service() {
         check(Settings.canDrawOverlays(this)) { "Overlay permission missing" }
         detach()
         expanded = panel
+        val token=windowOwner.generation
+        fun guard(action:()->Unit):()->Unit = {
+            if (!closing && windowOwner.accepts(token)) action()
+        }
         val status = when {
             controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
             !CloudAccessService.connected -> "Erişilebilirlik izni gerekli • Ayarlar"
@@ -388,55 +403,65 @@ class OverlayService : Service() {
                 1 -> "Oyuna dön, aynı ekine dokunarak orağı aç. Sonra bu aşamayı kaydet."
                 2 -> "Oyuna dön, orağı aynı ekine sürükle. Hasat bitince sonucu kaydet."
                 else -> "Örnek hazırlanıyor."
-            },!teachingBusy,{ teachingCapture() },{ safelyShow(false) },{ cancelTeaching();safelyShow(true) })
+            },!teachingBusy,guard { teachingCapture() },guard { safelyShow(false) },guard { cancelTeaching();safelyShow(true) })
         else if (panel) ui.wheatPanel(status,
             if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
             controls.canStart && CloudAccessService.connected,controls.canPause,controls.canStop,
-            { performControl(true) { controls.startOrResume() } },
-            { performControl { controls.pause() } },
-            { performControl { controls.stop() } },
-            { safelyShow(false) }, { openPage("settings") }, { openPage("errors") }, { closePanel() },
+            guard { performControl(true) { controls.startOrResume() } },
+            guard { performControl { controls.pause() } },
+            guard { performControl { controls.stop() } },
+            guard { safelyShow(false) }, guard { openPage("settings") }, guard { openPage("errors") }, guard { closePanel() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
-            captureStatus, { testCapture() },
+            captureStatus, guard { testCapture() },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
-            visionStatus, { testVision() }, recognitionStatus, { testReference() },
-            ocrStatus, { testOcr() },
-            sceneStatus, { testScene() },
-            debugEnabled, { debugEnabled = !debugEnabled; safelyShow(true) },
+            visionStatus, guard { testVision() }, recognitionStatus, guard { testReference() },
+            ocrStatus, guard { testOcr() },
+            sceneStatus, guard { testScene() },
+            debugEnabled, guard { debugEnabled = !debugEnabled; safelyShow(true) },
             controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            taskRunner.running,taskStatus,{ toggleTask() },{ openPage("tasks") },
-            controls.state==AutomationControls.State.IDLE && CloudAccessService.connected && !testingCapture && !testingVision && !teachingSaving,{ startTeaching() })
-        else ui.floatingWheat { safelyShow(true) }.also { installDrag(it) }
+            taskRunner.running,taskStatus,guard { toggleTask() },guard { openPage("tasks") },
+            controls.state==AutomationControls.State.IDLE && CloudAccessService.connected && !testingCapture && !testingVision && !teachingSaving,guard { startTeaching() })
+        else ui.floatingWheat(guard { safelyShow(true) }).also { installDrag(it) }
         val lp = layout(panel)
+        attachWindow(view,lp)
+    }
+
+    /** All bubble, panel and preview paths share one registration owner. */
+    private fun attachWindow(view:View,lp:WindowManager.LayoutParams) {
+        check(!closing)
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                if (attached === v && !closing) panelReady = true
+                if (attached === v && !closing) panelReady=true
             }
             override fun onViewDetachedFromWindow(v: View) {
-                if (attached === v) {
-                    panelReady = false
-                    // Unexpected WindowManager detach; never resume a gesture automatically.
-                    if (!closing && !recoveringWindow) {
-                        recoveringWindow=true
-                        main.post {
-                            if (!closing && attached === v && !v.isAttachedToWindow) {
-                                cancelTeaching()
-                                taskRunner.stop("Yüzen pencere bağlantısı kesildi; görev durdu.")
-                                CloudAccessService.stopSession();controls.reset()
-                                errors.record(ErrorCode.OVERLAY_FAILED,IllegalStateException("Overlay window detached unexpectedly"))
-                                attached=null;params=null
-                                safelyShow(true)
-                            }
-                            recoveringWindow=false
-                        }
-                    }
+                if (attached !== v || windowOwner.transitioning || closing) return
+                panelReady=false
+                // Unexpected detach: only the same still-owned window may be recovered.
+                main.post {
+                    if (closing || attached !== v || v.isAttachedToWindow) return@post
+                    cancelTeaching()
+                    taskRunner.stop("Yüzen pencere bağlantısı kesildi; görev durdu.")
+                    CloudAccessService.stopSession()
+                    controls.reset()
+                    restoreOnTaskStop=false
+                    errors.record(ErrorCode.OVERLAY_FAILED,IllegalStateException("Overlay window detached unexpectedly"))
+                    safelyShow(true)
                 }
             }
         })
-        windowManager.addView(view,lp)
-        attached = view
-        params = lp
-        panelReady = view.isAttachedToWindow
+        params=lp
+        windowOwner.add(view,{ windowManager.addView(it,lp) },::removeRegisteredWindow)
+        // Registered, even if Android has not delivered the first attach callback yet.
+        panelReady=true
+    }
+
+    private fun removeRegisteredWindow(view:View) {
+        try {
+            // A pending window may already be registered without being attached to the view tree.
+            windowManager.removeViewImmediate(view)
+        } catch (_:IllegalArgumentException) {
+            // WindowManager reports that the view is not registered (e.g. external detach).
+        }
     }
 
     private fun safelyShow(panel: Boolean) {
@@ -453,6 +478,7 @@ class OverlayService : Service() {
         var dragging = false
         val slop = ViewConfiguration.get(overlayContext).scaledTouchSlop
         view.setOnTouchListener { v, event ->
+            if (closing || attached !== v) return@setOnTouchListener false
             val lp = params ?: return@setOnTouchListener false
             try {
                 when (event.actionMasked) {
@@ -742,8 +768,7 @@ class OverlayService : Service() {
                 width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top
             }
             val view=ui.learningPreview(request,done)
-            windowManager.addView(view,lp)
-            attached=view;params=lp;panelReady=true
+            attachWindow(view,lp)
             true
         } catch(e:Exception) {
             reviewVisible=false
@@ -769,10 +794,7 @@ class OverlayService : Service() {
                 x=bounds.left; y=bounds.top
             }
             val view=ui.visionPreview(snapshot) { safelyShow(true) }
-            windowManager.addView(view,lp)
-            attached=view
-            params=lp
-            panelReady=true
+            attachWindow(view,lp)
         } catch (e: Exception) {
             snapshot.release()
             debugSnapshot=null
@@ -846,10 +868,9 @@ class OverlayService : Service() {
 
     private fun detach() {
         panelReady = false
-        val old = attached
-        attached = null
+        cancelRunnerRefresh()
+        windowOwner.remove(::removeRegisteredWindow)
         params = null
-        if (old != null && old.isAttachedToWindow) windowManager.removeViewImmediate(old)
         debugSnapshot?.release()
         debugSnapshot=null
     }
@@ -869,6 +890,8 @@ class OverlayService : Service() {
         closing = true
         CloudAccessService.stopSession()
         controls.reset()
+        // Remove synchronously before a new service start can be requested.
+        try { detach() } catch(e:Exception) { errors.record(ErrorCode.OVERLAY_FAILED,e) }
         stopSelf()
     }
 
