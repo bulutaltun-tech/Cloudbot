@@ -98,12 +98,12 @@ class CloudAccessService : AccessibilityService() {
         }
         /** Read-only same-frame scene analysis, restricted to the supported game session. */
         fun analyzeScene(expectedPackage: String, templates: List<SceneTemplate>, available: Int,
-                         lexicon: SceneLexicon, debug: Boolean = false, result: (SceneResult) -> Unit) {
+                         lexicon: SceneLexicon, debug: Boolean = false, useOcr:Boolean = true, result: (SceneResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
             val instance = service
             if (instance == null || expectedPackage != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE)
                 result(SceneResult(emptyList(),0,0,available,VisionFailure.UNAVAILABLE,VisionFailure.UNAVAILABLE))
-            else instance.analyzeSceneFrame(expectedPackage,templates,available,lexicon,debug,result)
+            else instance.analyzeSceneFrame(expectedPackage,templates,available,lexicon,debug,useOcr,result)
         }
         fun probeVision(expectedPackage: String,result: (VisionResult) -> Unit) {
             check(Looper.myLooper() == Looper.getMainLooper())
@@ -421,7 +421,7 @@ class CloudAccessService : AccessibilityService() {
     }
 
     private fun analyzeSceneFrame(pkg: String,templates: List<SceneTemplate>,available: Int,
-                                  lexicon: SceneLexicon,debug: Boolean,callback: (SceneResult) -> Unit) {
+                                  lexicon: SceneLexicon,debug: Boolean,useOcr:Boolean,callback: (SceneResult) -> Unit) {
         fun failed(reason: VisionFailure,elapsed: Long = 0L) =
             SceneResult(emptyList(),elapsed,0,available,reason,reason)
         if (analyzing) { callback(failed(VisionFailure.BUSY)); return }
@@ -442,7 +442,7 @@ class CloudAccessService : AccessibilityService() {
                 val start = SystemClock.elapsedRealtime()
                 val frozen = if (debug) DebugSnapshot.copy(frame) else null
                 var visual: SceneVisionResult? = null
-                var ocr: OcrResult? = null
+                var ocr: OcrResult? = if(useOcr) null else OcrResult(emptyList(),0)
                 var delivered = false
                 val timeout = Runnable {
                     if (!delivered) {
@@ -476,7 +476,7 @@ class CloudAccessService : AccessibilityService() {
                 main.postDelayed(timeout,15000L)
                 // Both calls snapshot pixels before returning; the borrowed frame never escapes.
                 vision.value.submitScene(frame,templates) { visual = it; finish() }
-                OcrEngine.recognize(frame,journal,lexicon) { ocr = it; finish() }
+                if(useOcr) OcrEngine.recognize(frame,journal,lexicon) { ocr = it; finish() }
             }
         }
     }
@@ -674,4 +674,5 @@ class CloudAccessService : AccessibilityService() {
         try { callback(completed) } catch (e: Exception) { journal.record(ErrorCode.GESTURE_FAILED,e) }
     }
 }
+
 

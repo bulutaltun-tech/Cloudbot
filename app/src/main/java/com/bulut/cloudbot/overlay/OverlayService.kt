@@ -104,6 +104,8 @@ class OverlayService : Service() {
 
     private var taskStatus: String? = null
     private var reviewVisible=false
+    private var restoreOnTaskStop=false
+    private var recoveringWindow=false
     private val taskRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
@@ -116,7 +118,15 @@ class OverlayService : Service() {
             }
         }, { request, done -> showLearning(request,done) }, { dismissLearning() }) { status ->
             taskStatus = status
-            main.post { if (!closing && !reviewVisible && expanded && attached != null) safelyShow(true) }
+            main.post {
+                if (!closing && !reviewVisible) {
+                    if (restoreOnTaskStop && !taskRunner.running) {
+                        restoreOnTaskStop=false
+                        safelyShow(true)
+                    } else if (expanded && attached != null) safelyShow(true)
+                    else attached?.contentDescription="CloudBot • $status • Kontrol panelini aç"
+                }
+            }
         }
     }
 
@@ -124,6 +134,7 @@ class OverlayService : Service() {
         if (taskRunner.running) { taskRunner.stop(); return }
         if (controls.state != AutomationControls.State.RUNNING || testingCapture || testingVision) return
         if ((application as CloudBotApplication).tasks.selected().isEmpty()) { openPage("tasks");return }
+        restoreOnTaskStop=true
         safelyShow(false)
         if (!closing) taskRunner.start()
     }
@@ -216,7 +227,7 @@ class OverlayService : Service() {
         val status = when {
             controlError -> "İşlem başarısız • Hata günlüğünü kontrol et"
             !CloudAccessService.connected -> "Erişilebilirlik izni gerekli • Ayarlar"
-            controls.state == AutomationControls.State.RUNNING -> if (taskRunner.running) "Qwen ana motor aktif" else "Qwen bekliyor"
+            controls.state == AutomationControls.State.RUNNING -> if (taskRunner.running) "Görev motoru aktif" else "Görev motoru bekliyor"
             controls.state == AutomationControls.State.PAUSED -> "Dokunma duraklatıldı"
             else -> "Dokunma hazır\n" + (CloudAccessService.activePackage() ?: "Ön plan algılanamadı")
         }
@@ -243,7 +254,22 @@ class OverlayService : Service() {
                 if (attached === v && !closing) panelReady = true
             }
             override fun onViewDetachedFromWindow(v: View) {
-                if (attached === v) panelReady = false
+                if (attached === v) {
+                    panelReady = false
+                    // Unexpected WindowManager detach; never resume a gesture automatically.
+                    if (!closing && !recoveringWindow) {
+                        recoveringWindow=true
+                        main.post {
+                            if (!closing && attached === v && !v.isAttachedToWindow) {
+                                taskRunner.stop("Yüzen pencere bağlantısı kesildi; görev durdu.")
+                                errors.record(ErrorCode.OVERLAY_FAILED,IllegalStateException("Overlay window detached unexpectedly"))
+                                attached=null;params=null
+                                safelyShow(true)
+                            }
+                            recoveringWindow=false
+                        }
+                    }
+                }
             }
         })
         windowManager.addView(view,lp)
@@ -596,6 +622,7 @@ class OverlayService : Service() {
         if(startAgent && (application as CloudBotApplication).tasks.selected().isEmpty()) {
             openPage("tasks");return
         }
+        restoreOnTaskStop=false
         taskRunner.stop()
         recognitionGeneration++
         recognitionStatus = null
@@ -612,6 +639,7 @@ class OverlayService : Service() {
             errors.record(ErrorCode.DECISION_FAILED,e)
         }
         if (startAgent && !controlError && controls.state == AutomationControls.State.RUNNING) {
+            restoreOnTaskStop=true
             safelyShow(false)
             if (!closing) taskRunner.start()
         } else safelyShow(true)
@@ -621,6 +649,7 @@ class OverlayService : Service() {
         .putExtra(EXTRA_PAGE,page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun openPage(page: String) {
+        restoreOnTaskStop=false
         taskRunner.stop()
         try {
             CloudAccessService.stopSession()
@@ -655,9 +684,9 @@ class OverlayService : Service() {
     private fun detach() {
         panelReady = false
         val old = attached
-        if (old != null) windowManager.removeViewImmediate(old)
         attached = null
         params = null
+        if (old != null && old.isAttachedToWindow) windowManager.removeViewImmediate(old)
         debugSnapshot?.release()
         debugSnapshot=null
     }
@@ -669,6 +698,8 @@ class OverlayService : Service() {
     }
 
     private fun closePanel() {
+        restoreOnTaskStop=false
+        closing=true
         taskRunner.stop()
         panelReady = false
         closing = true
@@ -678,6 +709,8 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        restoreOnTaskStop=false
+        closing=true
         taskRunner.stop()
         panelReady = false
         closing = true
@@ -693,5 +726,6 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 }
+
 
 

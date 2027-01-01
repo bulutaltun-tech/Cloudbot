@@ -105,8 +105,10 @@ internal object TaskTiming {
     const val WAIT_MS=45_000L
     const val REJECT_MS=20_000L
     const val SUCCESS_MS=8_000L
+    const val HARVEST_SUCCESS_MS=1_500L
     const val SAME_SCENE_MS=60_000L
     fun ready(now:Long,nextAt:Long):Boolean = nextAt<=now || nextAt-now>120_000L
     fun suppressSameScene(now:Long,previousAt:Long,difference:Double):Boolean =
         now>=previousAt && now-previousAt<SAME_SCENE_MS && difference<=2.0
 }
+
