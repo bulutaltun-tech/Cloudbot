@@ -22,12 +22,14 @@ internal object RfDetrDecoder {
             val y2=ceil((cy+h/2)*height).toInt().coerceIn(0,height)
             val bounds=Region(x1,y1,x2-x1,y2-y1)
             if(!bounds.inside(width,height) || bounds.width<3 || bounds.height<3)continue
-            // Channel 712 is not a dataset class. Do not report it as a labeled object.
-            for(c in 0 until CLASSES) {
+            // This checkpoint was trained with raw COCO IDs 1..712. Channel 0 is
+            // an unannotated grouping entry; channel 712 IS the last real class.
+            // Metadata and external Roboflow class IDs are dense 0..711.
+            for(c in 1..CLASSES) {
                 val l=logits[i][c]
                 if(!l.isFinite())continue
                 val score=(1.0/(1.0+exp(-l.toDouble()))).toFloat()
-                if(score>=threshold)candidates.add(RfDetection(c,score,bounds))
+                if(score>=threshold)candidates.add(RfDetection(c-1,score,bounds))
             }
         }
         return candidates.sortedByDescending { it.score }.take(QUERIES)

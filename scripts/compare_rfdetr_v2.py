@@ -39,7 +39,7 @@ for im in samples:
  p,l=y['pred_boxes'].numpy(),y['pred_logits'].numpy(); u,v=a.run(None,{'input':x}); t=time.monotonic(); q,k=b.run(None,{'input':x});ms=(time.monotonic()-t)*1000
  # Compare source export first, then compressed. Query order should agree for high-confidence results via spatial + class matching.
  def detect(box,log):
-  scores=1/(1+np.exp(-np.clip(log[0,:,:712],-80,80))); inds=np.argwhere(scores>=.55); return [(int(j),float(scores[i,j]),box[0,i]) for i,j in inds]
+  scores=1/(1+np.exp(-np.clip(log[0,:,1:713],-80,80))); inds=np.argwhere(scores>=.55); return [(int(j),float(scores[i,j]),box[0,i]) for i,j in inds]
  def match(x,y):
   if not x:return 1. if not y else 0.
   def iou(a,b):

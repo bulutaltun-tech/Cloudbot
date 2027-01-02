@@ -135,7 +135,7 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
                     journal.recordAgent("RF_DETR","backend=CPU ms=${SystemClock.elapsedRealtime()-start} candidates=${detections.size} catalog=${mapped.count { it.id?.startsWith("visual:")==false && it.id?.startsWith("rfdetr:")==false }} structural=${mapped.count { it.id?.startsWith("visual:")==true }} unmapped=${mapped.count { it.id?.startsWith("rfdetr:")==true }}")
                     mapped.take(16).chunked(4).forEach { group ->
                         journal.recordAgent("RF_DETR_OBJECTS",group.joinToString(" | ") { o ->
-                            "${o.detectorClassId}:${o.detectorClass}->${o.id}:${o.fieldState ?: "-"}:${(o.confidence*100).toInt()}% @${o.bounds.x},${o.bounds.y},${o.bounds.width},${o.bounds.height}"
+                            "${o.detectorClassId}/raw${(o.detectorClassId ?: -1)+1}:${o.detectorClass}->${o.id}:${o.fieldState ?: "-"}:${(o.confidence*100).toInt()}% @${o.bounds.x},${o.bounds.y},${o.bounds.width},${o.bounds.height}"
                         })
                     }
                     if(!resourcesSafe()) {closeSession();emptyList()} else mapped
