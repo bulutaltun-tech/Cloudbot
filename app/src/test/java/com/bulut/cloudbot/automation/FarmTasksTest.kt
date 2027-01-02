@@ -7,7 +7,7 @@ class FarmTasksTest {
     private fun plan(goal:FarmGoal,evidence:String,gesture:String="TAP",item:String="") =
         AgentPlan(goal,gesture,null,null,item,evidence,"visible result")
     @Test fun opportunityScopeRestrictsGoalAndSubtasks() {
-        assertEquals(28,FarmTask.entries.size)
+        assertEquals(29,FarmTask.entries.size)
         assertTrue(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck order"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck boat crate"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.SELL,"truck"),null,false))

@@ -19,22 +19,38 @@ internal object BuiltInReflex {
     private fun control(objects:List<SceneObject>,name:String)=objects.filter { rf(it) && it.detectorClass==name }
     fun open(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null):AgentPlan? =
         openAll(task,objects,w,h,crops,previous).firstOrNull()
-    fun openAll(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null):List<AgentPlan> {
+    fun openAll(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null,
+                reject:(String)->Unit={}):List<AgentPlan> {
         if(task !in setOf(FarmTask.PLANT,FarmTask.HARVEST))return emptyList()
-        if(objects.any { rf(it) && it.detectorClass in setOf("field-tool-seed","field-tool-foice","harvest-tool","close-button") })return emptyList()
+        if(GoldPurchase.flagged(objects) || Navigation.modal(objects)) { reject("MODAL_OR_PAYMENT");return emptyList() }
         val plans=mutableListOf<AgentPlan>()
         val planting=task==FarmTask.PLANT
         val state=if(planting) FieldState.EMPTY else FieldState.RIPE
         val fields=objects.filter { rf(it) && it.fieldState==state && it.detectorClass in
             (if(planting) setOf("empty-field","field-cell-empty") else setOf("field-cell-mature")) }
-        for(o in objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==state }.sortedWith(compareBy({it.bounds.y},{it.bounds.x}))) {
-            val b=box(o.bounds,w,h)?.takeIf(::tile) ?: continue
-            if(negative(objects,o.bounds) || objects.any { rf(it) && it.fieldState!=null && it.fieldState!=state && sameObject(it.bounds,o.bounds) })continue
-            if(fields.none { if(it.detectorClass=="empty-field") contains(it.bounds,o.bounds) else sameObject(it.bounds,o.bounds) })continue
-            val item=if(planting) "" else objects.filter { rf(it) && it.id in crops &&
-                it.detectorClass?.startsWith("crop-")==true && contains(it.bounds,o.bounds) }.mapNotNull { it.id }.distinct().singleOrNull() ?: continue
-            val plan=AgentPlan(task.goal,"TAP",b,null,item,if(planting) "empty field" else "ripe crop","open field picker")
-            if(plan.targetLimits() && (previous==null || previous.agrees(plan)))plans.add(plan)
+        val patterns=objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==state }
+        // A grid hypothesis can open a picker, not authorize a harvest/plant drag.
+        // RF-only fallback is limited to high-confidence individual cells.
+        val proposals=(patterns+fields.filter { it.detectorClass!="empty-field" && it.confidence>=.90 &&
+            patterns.none { p -> sameObject(p.bounds,it.bounds) } }).sortedWith(compareBy({it.bounds.y},{it.bounds.x}))
+        if(proposals.isEmpty())reject("NO_FIELD_CANDIDATE")
+        for(o in proposals) {
+            val b=box(o.bounds,w,h)?.takeIf(::tile)
+            if(b==null) { reject("FIELD_BOX");continue }
+            if(negative(objects,o.bounds) || objects.any { rf(it) && it.fieldState!=null && it.fieldState!=state && sameObject(it.bounds,o.bounds) }) { reject("FIELD_CONFLICT");continue }
+            val matched=fields.any { if(it.detectorClass=="empty-field") contains(it.bounds,o.bounds) else sameObject(it.bounds,o.bounds) }
+            val farm=Navigation.farmContext(objects)
+            val crop=objects.filter { rf(it) && it.id in crops && it.detectorClass?.startsWith("crop-")==true &&
+                contains(it.bounds,o.bounds) }.mapNotNull { it.id }.distinct()
+            if(crop.size>1) { reject("CROP_AMBIGUOUS");continue }
+            val item=if(planting) "" else crop.singleOrNull().orEmpty()
+            if((!matched || (!planting && item.isBlank())) && (!farm || Navigation.intersectsStructure(objects,o.bounds))) {
+                reject(if(!matched)"NO_RF_FIELD_OR_FARM_CONTEXT" else "NO_CROP_OR_FARM_CONTEXT");continue
+            }
+            val probe=!matched || (!planting && item.isBlank()) || o.evidence==ObjectEvidence.RF_DETR_CANDIDATE
+            val cue=if(planting) "empty field" else if(item.isBlank()) "unidentified ripe field" else "ripe crop"
+            val plan=AgentPlan(task.goal,"TAP",b,null,item,cue,if(probe)"open field picker probe" else "open field picker")
+            if(plan.targetLimits() && (previous==null || previous.agrees(plan)))plans.add(plan) else reject("PLAN_BOUNDS_OR_DISAGREEMENT")
             if(plans.size>=32)break
         }
         return plans
@@ -72,14 +88,16 @@ internal object BuiltInReflex {
         if(objects.any { rf(it) && it.detectorClass in setOf("field-tool-seed","field-tool-foice","harvest-tool","close-button") })return false
         val pattern=objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==wanted &&
             box(it.bounds,w,h)?.agrees(target)==true }
-        if(pattern.size!=1)return false
-        val p=pattern.single()
-        if(negative(objects,p.bounds))return false
+        val targetRegion=learningRegion(target,w,h) ?: return false
+        if(pattern.size>1 || negative(objects,targetRegion))return false
+        val p=pattern.singleOrNull()?.bounds ?: targetRegion
+        if(objects.any { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState!=wanted && it.fieldState!=FieldState.UNKNOWN && sameObject(it.bounds,p) })return false
         return if(planting) objects.none { rf(it) && it.fieldState==FieldState.EMPTY &&
-            it.detectorClass!="empty-field" && sameObject(it.bounds,p.bounds) } &&
-            objects.any { rf(it) && it.id==plan.item && it.detectorClass?.startsWith("crop-")==true && contains(it.bounds,p.bounds) }
+            it.detectorClass!="empty-field" && sameObject(it.bounds,p) } &&
+            objects.any { rf(it) && it.id==plan.item && it.detectorClass?.startsWith("crop-")==true && contains(it.bounds,p) } && pattern.size==1
         else objects.any { rf(it) && it.fieldState==FieldState.EMPTY &&
-            (if(it.detectorClass=="empty-field") contains(it.bounds,p.bounds) else sameObject(it.bounds,p.bounds)) }
+            (if(it.detectorClass=="empty-field") pattern.size==1 && contains(it.bounds,p) else sameObject(it.bounds,p) && (pattern.size==1 || it.confidence>=.90)) }
+
     }
 }
 

@@ -6,7 +6,7 @@ internal object RfSceneMapping {
     private val fields=mapOf("empty-field" to FieldState.EMPTY,"field-cell-empty" to FieldState.EMPTY,
         "field-cell-first-empty" to FieldState.EMPTY,"field-cell-mature" to FieldState.RIPE,
         "field-cell-first-mature" to FieldState.RIPE)
-    private val controls=setOf("barn","silo","house","truck","orderboard","chicken-coop","valley-sign",
+    private val controls=setOf("barn","silo","rss","house","truck","orderboard","chicken-coop","valley-sign",
         "friends-button","field-tool-seed","field-tool-foice","harvest-tool","close-button")
     fun resolve(name:String,lexicon:SceneLexicon):RfSemantic {
         fields[name]?.let { return RfSemantic(SceneLabel(ObjectKind.FIELD,"visual:"+name,name),it) }

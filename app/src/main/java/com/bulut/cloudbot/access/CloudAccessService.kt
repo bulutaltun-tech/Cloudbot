@@ -490,7 +490,7 @@ class CloudAccessService : AccessibilityService() {
                 if(useOcr) OcrEngine.recognize(frame,journal,lexicon) { ocr = it; finish() }
                 val detector=(application as CloudBotApplication).detectorVision
                 // The optional detector cannot hold the existing reflex path indefinitely.
-                val detectorTimeout=Runnable { if(detected==null) { detected=emptyList();finish() } }
+                val detectorTimeout=Runnable { if(detected==null) { journal.recordAgent("RF_DETR","skip=TIMEOUT ms="+detector.timeoutMs);detected=emptyList();finish() } }
                 main.postDelayed(detectorTimeout,detector.timeoutMs)
                 detector.submit(frame,lexicon) {
                     main.removeCallbacks(detectorTimeout)

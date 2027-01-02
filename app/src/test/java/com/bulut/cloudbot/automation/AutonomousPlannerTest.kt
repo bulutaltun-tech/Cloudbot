@@ -31,7 +31,7 @@ class AutonomousPlannerTest {
         p.succeeded(a.task,a.plan,1000,8000)
         assertEquals(b,p.choose(listOf(a,b),1100))
         assertEquals(b,p.choose(listOf(a,b),9000)) // age prevents starvation
-        assertEquals(listOf(2000L,4000L,8000L,16000L,32000L,60000L,60000L),(1..7).map { p.waitMs() })
-        p.active();assertEquals(2000L,p.waitMs())
+        assertEquals(listOf(1500L,3000L,6000L,10000L,10000L,10000L,10000L),(1..7).map { p.waitMs() })
+        p.active();assertEquals(1500L,p.waitMs())
     }
 }

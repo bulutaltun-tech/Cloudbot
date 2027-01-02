@@ -32,6 +32,8 @@ class AutomationRunner(
     private var activePlan:AgentPlan?=null
     private var activeRoute:OpportunityRoute?=null
     private var dispatchedInTransaction=false
+    private var ownedView=false
+    private var navigations=0
     private val neededMaterials=linkedMapOf<String,Pair<Int,Long>>()
     private var memoryAction=false
     private var builtinAction=false
@@ -54,13 +56,13 @@ class AutomationRunner(
             }
         }
         trace("STOCK",if(agreed.isNotEmpty()) "TWO_FRAME_MATCH" else if(reading!=null) "AWAIT_SECOND" else "NO_CONTEXT_PAIR",
-            metrics="context=${reading?.context ?: "none"} numbers=${frame.numbers.size} pairs=${reading?.counts?.size ?: 0} confirmed=${agreed.size} ids=${agreed.entries.take(8).joinToString(",") { "${it.key}:${it.value}" }}")
+            metrics="context=${reading?.context ?: "none"} picker=${frame.objects.count { it.detectorClass=="field-tool-seed" }} headers=${frame.objects.count { it.id?.startsWith("visual:stock-header:")==true }} close=${frame.objects.count { it.detectorClass=="close-button" }} numbers=${frame.numbers.size} pairs=${reading?.counts?.size ?: 0} confirmed=${agreed.size} ids=${agreed.entries.take(8).joinToString(",") { "${it.key}:${it.value}" }}")
         return agreed
     }
     private fun resourcesSafe():Boolean {
         val am=app.getSystemService(android.app.ActivityManager::class.java) ?: return false
         val info=android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(info)
-        if(info.lowMemory || info.availMem<384L*1024*1024) return false
+        if(info.lowMemory || info.availMem<768L*1024*1024) return false
         if(android.os.Build.VERSION.SDK_INT>=29) {
             val power=app.getSystemService(android.os.PowerManager::class.java) ?: return false
             if(power.currentThermalStatus>=android.os.PowerManager.THERMAL_STATUS_SEVERE)return false
@@ -112,9 +114,9 @@ class AutomationRunner(
         if(CloudAccessService.targetPackage!=GAME_PACKAGE || CloudAccessService.activePackage()!=GAME_PACKAGE) {
             changed("Görev motoru yalnızca Hay Day ekranında başlatılır.");return
         }
-        if(!resourcesSafe()) { changed("RAM/sıcaklık koşulları sağlanmadı.");return }
+        if(!resourcesSafe()) { trace("RESOURCE","START_LIMIT",metrics="freeThresholdMB=768");changed("En az 768 MB boş RAM ve güvenli sıcaklık gerekli.");return }
         running=true;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;offset=0
-        clearAction();autonomous.reset();worldTracker.reset();neededMaterials.clear();lastStock=null;lastStockGeometry=null;lastStockAt=0
+        clearAction();ownedView=false;navigations=0;autonomous.reset();worldTracker.reset();neededMaterials.clear();lastStock=null;lastStockGeometry=null;lastStockAt=0
         val token=++generation
         changed("Refleks görev motoru hazırlanıyor…")
         prepare(token)
@@ -218,6 +220,7 @@ class AutomationRunner(
             frames.add(frame)
             val fields=result.objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN }
             trace("SCENE","READY",metrics="ms=${result.elapsedMs} candidates=${result.objects.size} rf=${result.objects.count { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }} fields=${FieldState.entries.joinToString(",") { state -> "${state.name}:${fields.count { it.fieldState==state }}" }} refs=${result.scannedReferences} ocr=$useOcr")
+            if(fields.isNotEmpty()) trace("FIELD_OBJECTS","PATTERNS",metrics=fields.take(12).joinToString(" ") { "${it.fieldState}@${it.bounds.x},${it.bounds.y},${it.bounds.width},${it.bounds.height}" })
             if(useOcr) observeStock(frame)
             done(frame,result)
         }
@@ -231,6 +234,8 @@ class AutomationRunner(
         if(harvestPickerVerified && plan.item!=pickerItem) return "PICKER_ITEM_CHANGED"
         if(plan.item.isNotEmpty() && db.item(plan.item)==null && db.domains.none { it.id==plan.item }) return "UNKNOWN_ITEM"
         if(plan.goal==FarmGoal.BUY && activeRoute!=OpportunityRoute.PURCHASE)return "PURCHASE_ROUTE_REQUIRED"
+        if(plan.goal==FarmGoal.NAVIGATE && activeRoute!=OpportunityRoute.NAVIGATION)return "NAV_ROUTE_REQUIRED"
+        if(plan.goal==FarmGoal.HARVEST && plan.item.isBlank() && activeRoute!=OpportunityRoute.FIELD)return "UNIDENTIFIED_CROP"
         if(plan.goal==FarmGoal.PRODUCE && plan.item.isNotEmpty()) {
             val availability=InventoryAssessment.assess(db.ingredients(plan.item),app.inventory.snapshot(),System.currentTimeMillis())
             if(availability.any { it.state==com.bulut.cloudbot.knowledge.IngredientState.SHORTAGE }) return "STOCK_SHORTAGE"
@@ -260,6 +265,8 @@ class AutomationRunner(
             val stock=app.inventory.freshVisual(wall)
             if(!GoldPurchase.flagged(result.objects))observeNeeds(result.objects,stock,now)
             val options=mutableListOf<Opportunity>()
+            val rejects=linkedMapOf<String,Int>()
+            fun reject(reason:String) { rejects[reason]=(rejects[reason] ?: 0)+1 }
             val commerce=GoldPurchase.semantic(result.objects,"context:shop").isNotEmpty() ||
                 GoldPurchase.semantic(result.objects,"offer:").isNotEmpty()
             if(!GoldPurchase.flagged(result.objects)) {
@@ -268,11 +275,11 @@ class AutomationRunner(
                         options.add(Opportunity(FarmTask.RESTOCK,it,OpportunityRoute.PURCHASE,115))
                     }
                 } else {
-                    BuiltInReflex.openAll(FarmTask.HARVEST,result.objects,first.sourceWidth,first.sourceHeight,cropIds).forEach {
-                        options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,94))
+                    BuiltInReflex.openAll(FarmTask.HARVEST,result.objects,first.sourceWidth,first.sourceHeight,cropIds,reject=::reject).forEach {
+                        options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 83 else 94))
                     }
-                    BuiltInReflex.openAll(FarmTask.PLANT,result.objects,first.sourceWidth,first.sourceHeight,cropIds).forEach {
-                        options.add(Opportunity(FarmTask.PLANT,it,OpportunityRoute.FIELD,90))
+                    BuiltInReflex.openAll(FarmTask.PLANT,result.objects,first.sourceWidth,first.sourceHeight,cropIds,reject=::reject).forEach {
+                        options.add(Opportunity(FarmTask.PLANT,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 81 else 90))
                     }
                     learnedHarvest(first)?.let { options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.LEARNED_HARVEST,89)) }
                     VisibleRoutine.propose(result.objects,first.sourceWidth,first.sourceHeight,stockIds,stock,::recipe).forEach { (task,plan) ->
@@ -280,27 +287,37 @@ class AutomationRunner(
                     }
                     app.taskBehavior.opportunities(first).forEach { (task,plan) ->
                         // Old demonstrations are observation-based, never an authority to purchase.
-                        if(task !in setOf(FarmTask.RESTOCK,FarmTask.HARVEST) &&
+                        if(task !in setOf(FarmTask.RESTOCK,FarmTask.HARVEST,FarmTask.EXPLORE) &&
                             !(task==FarmTask.PLANT && plan.gesture=="DRAG") &&
                             TaskPolicy.permits(task,plan,app.farmCatalog?.item(plan.item)?.kind,false))
                             options.add(Opportunity(task,plan,OpportunityRoute.MEMORY,urgency(task)-8))
                     }
                 }
             }
+            if(!GoldPurchase.flagged(result.objects)) Navigation.propose(result.objects,first.sourceWidth,first.sourceHeight,ownedView).forEach {
+                options.add(Opportunity(FarmTask.EXPLORE,it,OpportunityRoute.NAVIGATION,
+                    if(it.evidence=="close view") 15 else if(it.evidence=="inspect orderboard") 52 else 45))
+            }
+            if(GoldPurchase.flagged(result.objects))reject("PAYMENT_OR_PREMIUM_TEXT")
+            if(Navigation.modal(result.objects))reject("MODAL_VISIBLE")
+            if(stock.isEmpty())reject("STOCK_NOT_OBSERVED")
             val world=worldTracker.observe(FarmTask.STOCK_AUDIT,wall,finger,result.objects,app.inventory.snapshot(),false,false)
             // Scope is assigned only after the visible candidates compete. Check plan validity before ranking.
             val viable=options.filter { option ->
                 activeTask=option.task;activeRoute=option.route
-                invalidReason(option.plan)==null && option.plan.spec(first.geometry!!)!=null
+                val reason=invalidReason(option.plan) ?: (if(option.plan.spec(first.geometry!!)==null) "GESTURE_GEOMETRY" else null)
+                if(reason!=null)reject(option.task.name+":"+reason)
+                reason==null
             }
             clearAction()
             val winner=autonomous.choose(viable,now)
             trace("AUTO",if(winner==null) "NO_ELIGIBLE_OPPORTUNITY" else "RANKED",winner?.plan,
                 "options=${options.size} viable=${viable.size} stockKnown=${world.stockKnown} changed=${world.sceneChanged} winner=${winner?.task?.name ?: "none"}")
+            trace("AUTO_REJECTS","COUNTS",metrics=rejects.entries.joinToString(" ") { "${it.key}=${it.value}" })
             release(first)
             if(winner==null) {
                 val delay=autonomous.waitMs()
-                changed("Otonom bekleme • ${delay/1000} sn • $actions doğrulandı")
+                changed("Güvenli hedef yok • ${rejects.keys.firstOrNull() ?: "tekrar sınırı"} • ${delay/1000} sn")
                 trace("AUTO","IDLE_BACKOFF",metrics="ms=$delay")
                 // Rotate references during idle without another immediate scan.
                 if((index?.references?.size ?: 0)>4 && attempt%3==0) {
@@ -312,7 +329,7 @@ class AutomationRunner(
             builtinAction=winner.route==OpportunityRoute.FIELD;memoryAction=winner.route==OpportunityRoute.MEMORY
             autonomous.active()
             val route=ReflexPlanner.choose(world.copy(task=winner.task,learned=memoryAction,
-                ripe=winner.route==OpportunityRoute.LEARNED_HARVEST,builtin=winner.route in setOf(OpportunityRoute.FIELD,OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE)))
+                ripe=winner.route==OpportunityRoute.LEARNED_HARVEST,builtin=winner.route in setOf(OpportunityRoute.FIELD,OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE,OpportunityRoute.NAVIGATION)))
             trace("GOAP",route.name,winner.plan,"opportunity=${winner.route.name}")
             if(route==AgentRoute.WAIT) { recordFailure(false);again(token,2000);return@scene }
             stage(ActionStage.CONFIRM)
@@ -321,6 +338,7 @@ class AutomationRunner(
                 OpportunityRoute.LEARNED_HARVEST -> confirmLearned(token,winner.plan)
                 OpportunityRoute.MEMORY -> confirmBehavior(token,winner.task,winner.plan)
                 OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE -> confirmVisible(token,winner)
+                OpportunityRoute.NAVIGATION -> confirmNavigation(token,winner.plan)
             } },350)
         }
     }
@@ -333,6 +351,13 @@ class AutomationRunner(
         FarmTask.HARVEST -> 94
         FarmTask.PLANT -> 90
         else -> 60
+    }
+    private fun confirmNavigation(token:Long,old:AgentPlan) {
+        scene(token) { frame,_ ->
+            val plan=Navigation.propose(frame.objects,frame.sourceWidth,frame.sourceHeight,ownedView).firstOrNull { old.agrees(it) && old.evidence==it.evidence }
+            if(plan==null || invalidReason(plan)!=null) { release(frame);rejected(token,"NAV","TWO_FRAME_DISAGREEMENT",old);return@scene }
+            fresh(token,frame,plan)
+        }
     }
     private fun confirmVisible(token:Long,op:Opportunity) {
         scene(token) { frame,_ ->
@@ -429,7 +454,7 @@ class AutomationRunner(
     private fun fresh(token:Long,before:DebugSnapshot,plan:AgentPlan) {
         if(!live(token)) return
         if(GoldPurchase.flagged(before.objects) || (plan.goal!=FarmGoal.BUY &&
-            (GoldPurchase.semantic(before.objects,"offer:").isNotEmpty() || GoldPurchase.semantic(before.objects,"context:shop").isNotEmpty()))) {
+            (GoldPurchase.semantic(before.objects,"offer:").isNotEmpty() || (plan.goal!=FarmGoal.NAVIGATE && GoldPurchase.semantic(before.objects,"context:shop").isNotEmpty())))) {
             release(before);rejected(token,"FRESH","CURRENCY_OR_SHOP_GUARD",plan);return
         }
         val problem=invalidReason(plan)
@@ -522,6 +547,27 @@ class AutomationRunner(
         }
     }
     private fun verify(token:Long,before:DebugSnapshot,plan:AgentPlan) {
+        if(activeRoute==OpportunityRoute.NAVIGATION) {
+            fun valid(frame:DebugSnapshot)=before.geometry==frame.geometry && Navigation.verified(plan,frame.objects,frame.sourceWidth,frame.sourceHeight,
+                AgentFingerprint.difference(AgentFingerprint.screen(before.bitmap),AgentFingerprint.screen(frame.bitmap)))
+            scene(token) { one,_ ->
+                val first=valid(one);release(one)
+                main.postDelayed({ if(live(token)) scene(token) { two,_ ->
+                    val ok=first && valid(two)
+                    // No unverified opening is treated as a task success.
+                    release(before);release(two)
+                    trace("NAV",if(ok) "TWO_FRAME_VIEW_CONFIRMED" else "VIEW_UNCONFIRMED",plan)
+                    if(ok) {
+                        ownedView=plan.evidence!="close view";navigations++
+                        autonomous.succeeded(FarmTask.EXPLORE,plan,SystemClock.elapsedRealtime(),if(ownedView) 120_000L else 2500L)
+                        clearAction();changed("Ekran keşfi • $navigations • $actions işlem");again(token,1200)
+                    } else {
+                        recordFailure(true);changed("Ekran geçişi doğrulanamadı");again(token,3000)
+                    }
+                } },350)
+            }
+            return
+        }
         if(activeRoute in setOf(OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE)) {
             fun matches(frame:DebugSnapshot):Boolean {
                 if(before.geometry!=frame.geometry)return false
@@ -608,7 +654,7 @@ class AutomationRunner(
                     if(plan.goal==FarmGoal.BUY) { stop("Altın işlemi doğrulanamadı; otomatik tekrar engellendi.");return }
                     changed("Sonuç belirsiz; hedef askıya alındı.");again(token,4000);return
                 }
-                if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG") {
+                if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG" && plan.item.isNotBlank()) {
                     val memory="harvest_success_"+plan.item
                     prefs.edit().putInt(memory,(prefs.getInt(memory,0)+1).coerceAtMost(1000000)).apply()
                     trace("MEMORY","HARVEST_SUCCESS",plan,"sinceTapMs=${SystemClock.elapsedRealtime()-harvestOpenedAt}")

@@ -29,7 +29,7 @@ internal class TaskBehaviorMemory(context:Context) {
         val plan=AgentPlan(task.goal,j.getString("gesture"),box(j.getJSONArray("box")),
             j.optJSONArray("destination")?.let{box(it)},j.getString("item"),j.getString("evidence"),
             j.getString("expected"),j.optString("destinationEvidence"))
-        require(plan.targetLimits() && plan.gesture in setOf("TAP","DRAG") && task !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK))
+        require(plan.targetLimits() && plan.gesture in setOf("TAP","DRAG") && task !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK,FarmTask.EXPLORE))
         return Sample(task,plan,j.getInt("w"),j.getInt("h"),read(j.getJSONArray("before"),576),read(j.getJSONArray("after"),576),
             read(j.getJSONArray("source"),144),read(j.getJSONArray("sourceAfter"),144),
             j.optJSONArray("dest")?.let{read(it,144)},j.optJSONArray("destAfter")?.let{read(it,144)},j.optInt("ok"),j.optInt("fail"))
@@ -48,7 +48,7 @@ internal class TaskBehaviorMemory(context:Context) {
     private fun matches(s:Sample,f:DebugSnapshot,screen:IntArray=AgentFingerprint.screen(f.bitmap)):Boolean {
         val g=f.geometry ?: return false
         val b=s.plan.box ?: return false
-        if(s.failures>0 || g.width!=s.width || g.height!=s.height || s.plan.spec(g)==null ||
+        if(s.failures>=3 || kotlin.math.abs(g.width.toDouble()/g.height/(s.width.toDouble()/s.height)-1.0)>.04 || s.plan.spec(g)==null ||
             diff(s.before,screen)>3.0 || diff(s.source,AgentFingerprint.local(f.bitmap,b))>4.0) return false
         val d=s.plan.destination
         val regions=listOfNotNull(b,d).mapNotNull { com.bulut.cloudbot.vision.learningRegion(it,f.sourceWidth,f.sourceHeight) }
@@ -72,7 +72,7 @@ internal class TaskBehaviorMemory(context:Context) {
     @Synchronized fun save(task:FarmTask,plan:AgentPlan,before:DebugSnapshot,after:DebugSnapshot):Boolean {
         val g=before.geometry ?: return false
         val b=plan.box ?: return false
-        if(task in setOf(FarmTask.HARVEST,FarmTask.RESTOCK) || g!=after.geometry || plan.gesture !in setOf("TAP","DRAG") ||
+        if(task in setOf(FarmTask.HARVEST,FarmTask.RESTOCK,FarmTask.EXPLORE) || g!=after.geometry || plan.gesture !in setOf("TAP","DRAG") ||
             plan.spec(g)==null || !TaskPolicy.permits(task,plan,null,false))return false
         val d=plan.destination
         if(plan.gesture=="DRAG" && (d==null || kotlin.math.abs(b.x-d.x)+kotlin.math.abs(b.y-d.y)<35))return false
@@ -99,7 +99,7 @@ internal class TaskBehaviorMemory(context:Context) {
             else diff(AgentFingerprint.local(before.bitmap,d),AgentFingerprint.local(after.bitmap,d))>=8.0
         val ok=targetChanged && TransitionGate.matchesResult(diff(s.after,AgentFingerprint.screen(after.bitmap)),
             diff(s.sourceAfter,sourceAfter),if(d==null) 0.0 else s.destAfter?.let { diff(it,AgentFingerprint.local(after.bitmap,d)) } ?: 255.0)
-        write(samples.map { if(it===s) it.copy(successes=it.successes+(if(ok)1 else 0),failures=it.failures+(if(ok)0 else 1)) else it })
+        write(samples.map { if(it===s) it.copy(successes=it.successes+(if(ok)1 else 0),failures=if(ok)0 else it.failures+1) else it })
         return ok
     }
 }

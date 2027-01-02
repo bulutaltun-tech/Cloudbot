@@ -93,7 +93,15 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
         } catch(e:Exception) {s.close();throw e}
     }
     fun submit(frame:CaptureFrame,lexicon:SceneLexicon,done:(List<SceneObject>)->Unit) {
-        if(!enabled || !frame.geometry.valid() || releaseQueued.get() || SystemClock.elapsedRealtime()-lastFinished<250L || !busy.compareAndSet(false,true)) {done(emptyList());return}
+        val skip=when {
+            !enabled -> "DISABLED"
+            !frame.geometry.valid() -> "INVALID_GEOMETRY"
+            releaseQueued.get() -> "RELEASE_PENDING"
+            SystemClock.elapsedRealtime()-lastFinished<250L -> "COOLDOWN"
+            !busy.compareAndSet(false,true) -> "BUSY"
+            else -> null
+        }
+        if(skip!=null) { journal.recordAgent("RF_DETR","skip="+skip);done(emptyList());return }
         if(!resourcesSafe()) {busy.set(false);release();done(emptyList());return}
         val geometry=frame.geometry
         val size=RfDetrDecoder.SIZE
@@ -107,7 +115,7 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
         worker.execute {
             val start=SystemClock.elapsedRealtime()
             val objects=try {
-                if(!resourcesSafe() || !enabled || releaseQueued.get()) {closeSession();emptyList()} else {
+                if(!resourcesSafe() || !enabled || releaseQueued.get()) {journal.recordAgent("RF_DETR","skip=RESOURCE_OR_DISABLED freeThresholdMB=768");closeSession();emptyList()} else {
                     val n=pixel.size;val rgb=FloatArray(n*3)
                     for(i in pixel.indices) { val p=pixel[i]
                         rgb[i]=(((p shr 16) and 255)/255f-.485f)/.229f

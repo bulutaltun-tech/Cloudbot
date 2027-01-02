@@ -31,7 +31,8 @@ enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val cues
     EVENT("Etkinlikler","Etkinlik görevlerini yap",FarmGoal.EVENT,listOf("event")),
     FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,listOf("free reward","free gift")),
     STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,listOf("barn","silo","stock")),
-    RESTOCK("Stok","Altınla gerekli malzeme al",FarmGoal.BUY,listOf("coin restock"));
+    RESTOCK("Stok","Altınla gerekli malzeme al",FarmGoal.BUY,listOf("coin restock")),
+    EXPLORE("Keşif","Güvenli ekran keşfi",FarmGoal.NAVIGATE);
 }
 
 internal object TaskPolicy {
@@ -43,7 +44,10 @@ internal object TaskPolicy {
         if(plan.goal==FarmGoal.WAIT) return true
         if(plan.goal!=task.goal) return false
         if(task==FarmTask.RESTOCK) return plan.purchase!=null && plan.targetLimits() && kind!=null && kind!="machine"
-        if(task==FarmTask.HARVEST) return kind=="crop" &&
+        if(task==FarmTask.EXPLORE) return Navigation.permits(plan)
+        if(task==FarmTask.HARVEST) return (kind=="crop" || (plan.item.isBlank() &&
+            (plan.evidence=="unidentified ripe field" && plan.expected=="open field picker probe" ||
+                pickerVerified && plan.evidence=="visible sickle" && plan.destinationEvidence=="selected field"))) &&
             if(pickerVerified) plan.gesture=="DRAG" else plan.gesture=="TAP"
         val text=(plan.evidence+" "+plan.destinationEvidence+" "+plan.expected).lowercase(Locale.ROOT)
         if(task.cues.none { contains(text,it) }) return false

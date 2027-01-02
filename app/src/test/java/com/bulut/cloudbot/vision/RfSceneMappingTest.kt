@@ -13,6 +13,7 @@ class RfSceneMappingTest {
         assertNull(RfSceneMapping.resolve("crop-wheat-4",lexicon).state)
         assertEquals(FieldState.EMPTY,RfSceneMapping.resolve("empty-field",lexicon).state)
         assertEquals("visual:field-cell-first-empty",RfSceneMapping.resolve("field-cell-first-empty",lexicon).label.id)
+        assertEquals("visual:rss",RfSceneMapping.resolve("rss",lexicon).label.id)
         assertEquals("visual:barn",RfSceneMapping.resolve("barn",lexicon).label.id)
         assertEquals("visual:field-tool-seed",RfSceneMapping.resolve("field-tool-seed",lexicon).label.id)
         assertEquals("rfdetr:unknown-decoration",RfSceneMapping.resolve("unknown-decoration",lexicon).label.id)

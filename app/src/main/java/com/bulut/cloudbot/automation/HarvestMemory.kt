@@ -45,45 +45,44 @@ internal class HarvestMemory(context: Context) {
         prefs.edit().putString("samples",JSONArray((listOf(s)+old).take(16).map(::encode)).toString()).apply()
         return true
     }
+    private fun aspect(w:Int,h:Int,otherW:Int,otherH:Int)=w>0 && h>0 && otherW>0 && otherH>0 &&
+        kotlin.math.abs(w.toDouble()/h/(otherW.toDouble()/otherH)-1.0)<=.04
     @Synchronized fun hasPickerExample(item:String,crop:AgentBox,frame:DebugSnapshot):Boolean {
         val g=frame.geometry ?: return false
-        return load().any { it.item==item && it.width==g.width && it.height==g.height && it.crop.agrees(crop) }
+        return load().any { it.item==item && aspect(it.width,it.height,g.width,g.height) && relativeBox(it.source,it.crop,crop)!=null }
     }
-    /** Use only the same layout, same crop, a newly appeared identical tool, and a unique match. */
+    /** Relocate a previously taught picker relative to a currently grounded crop.
+     * Require independent local crop/tool fingerprints and a newly appeared tool. */
     @Synchronized fun picker(item:String,crop:AgentBox,preTap:DebugSnapshot,picker:DebugSnapshot):AgentBox? {
         val g=picker.geometry ?: return null
         if(g!=preTap.geometry) return null
-        val scene=AgentFingerprint.screen(picker.bitmap)
         val ripe=AgentFingerprint.local(picker.bitmap,crop)
-        val matches=load().filter { s ->
-            s.item==item && s.width==g.width && s.height==g.height && s.crop.agrees(crop) &&
-                diff(s.scene,scene)<=4.0 && diff(s.ripe,ripe)<=6.0 &&
-                diff(s.tool,AgentFingerprint.local(picker.bitmap,s.source))<=5.0 &&
-                PickerGate.valid(s.source,crop,diff(AgentFingerprint.local(preTap.bitmap,s.source),
-                    AgentFingerprint.local(picker.bitmap,s.source)))
+        val matches=load().mapNotNull { s ->
+            if(s.item!=item || !aspect(s.width,s.height,g.width,g.height) || diff(s.ripe,ripe)>6.0)return@mapNotNull null
+            val source=relativeBox(s.source,s.crop,crop) ?: return@mapNotNull null
+            if(diff(s.tool,AgentFingerprint.local(picker.bitmap,source))>5.0 ||
+                !PickerGate.valid(source,crop,diff(AgentFingerprint.local(preTap.bitmap,source),
+                    AgentFingerprint.local(picker.bitmap,source))))return@mapNotNull null
+            source
         }
         val first=matches.firstOrNull() ?: return null
-        return first.source.takeIf { matches.all { m -> m.source.agrees(it) } }
+        return first.takeIf { matches.all { m -> m.agrees(it) } }
     }
     @Synchronized fun verifies(item:String,source:AgentBox,crop:AgentBox,before:DebugSnapshot,after:DebugSnapshot):Boolean {
         val g=before.geometry ?: return false
         if(g!=after.geometry) return false
-        val scene=AgentFingerprint.screen(before.bitmap)
-        val post=AgentFingerprint.screen(after.bitmap)
         val tool=AgentFingerprint.local(before.bitmap,source)
         val ripe=AgentFingerprint.local(before.bitmap,crop)
         val end=AgentFingerprint.local(after.bitmap,crop)
         val gone=AgentFingerprint.local(after.bitmap,source)
         if(!HarvestTransitionGate.distinct(source,crop,diff(tool,gone),diff(ripe,end))) return false
-        return load().any { s -> s.item==item && s.width==g.width && s.height==g.height &&
-            s.source.agrees(source) && s.crop.agrees(crop) && diff(s.scene,scene)<=4.0 &&
-            diff(s.afterScene,post)<=4.0 && diff(s.tool,tool)<=5.0 && diff(s.ripe,ripe)<=6.0 &&
-            diff(s.result,end)<=5.0 && diff(s.gone,gone)<=5.0 }
+        return load().any { s -> s.item==item && aspect(s.width,s.height,g.width,g.height) &&
+            relativeBox(s.source,s.crop,crop)?.agrees(source)==true &&
+            diff(s.tool,tool)<=5.0 && diff(s.ripe,ripe)<=6.0 && diff(s.result,end)<=5.0 && diff(s.gone,gone)<=5.0 }
     }
     /** A failed execution retires the matching scene rather than repeatedly replaying it. */
     @Synchronized fun retire(item:String,source:AgentBox,crop:AgentBox,frame:DebugSnapshot) {
-        val scene=AgentFingerprint.screen(frame.bitmap)
-        val kept=load().filterNot { it.item==item && it.source.agrees(source) && it.crop.agrees(crop) && diff(it.scene,scene)<=4.0 }
+        val kept=load().filterNot { it.item==item && relativeBox(it.source,it.crop,crop)?.agrees(source)==true && diff(it.tool,AgentFingerprint.local(frame.bitmap,source))<=5.0 }
         prefs.edit().putString("samples",JSONArray(kept.map(::encode)).toString()).apply()
     }
 }

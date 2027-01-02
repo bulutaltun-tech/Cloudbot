@@ -14,8 +14,6 @@ enum class LearningState(val title: String) {
     ICON("Ürün / simge"), OTHER("Diğer")
 }
 data class LearningLabel(val id: String,val name: String)
-data class LearningReview(val snapshot: DebugSnapshot,val region: Region,val proposed: LearningLabel,
-                          val state: LearningState,val reason: String,val choices: List<LearningLabel>)
 data class LearningDecision(val region: Region,val label: LearningLabel,val state: LearningState,val negative: Boolean)
 data class LearnedExample(val label: LearningLabel,val state: LearningState,val negative: Boolean,val digest: String) {
     val reference get() = VisualReference("learned_visual", "${label.id}:${state.name}:${if(negative) "n" else "p"}:$digest")

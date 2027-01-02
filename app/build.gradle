@@ -9,7 +9,7 @@ android {
     compileSdk 36
     defaultConfig {
         applicationId 'com.bulut.cloudbot'
-        minSdk 24
+        minSdk 30
         targetSdk 36
         versionCode = Math.max(1, ciBuildNumber)
         versionName = ciBuildNumber > 0 ? "0.1.${ciBuildNumber}" : '0.1.0'

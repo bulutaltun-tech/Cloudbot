@@ -6,7 +6,7 @@ class ReflexPlannerTest {
     private fun world(task:FarmTask,learned:Boolean=false,ripe:Boolean=false)=
         WorldState(task,1000L,intArrayOf(0),5,learned,ripe,0)
     @Test fun allTaughtTasksUseNoModel() {
-        FarmTask.entries.filter { it !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK) }.forEach {
+        FarmTask.entries.filter { it !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK,FarmTask.EXPLORE) }.forEach {
             assertEquals(it.name,AgentRoute.MEMORY,ReflexPlanner.choose(world(it,learned=true)))
         }
         assertEquals(AgentRoute.HARVEST,ReflexPlanner.choose(world(FarmTask.HARVEST,ripe=true)))

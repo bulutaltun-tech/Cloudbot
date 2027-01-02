@@ -31,7 +31,7 @@ data class AgentBox(val x1:Int,val y1:Int,val x2:Int,val y2:Int) {
 data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val destination:AgentBox?,
                      val item:String,val evidence:String,val expected:String,val destinationEvidence:String="",val purchase:GoldQuote?=null) {
     fun agrees(other:AgentPlan):Boolean = goal==other.goal && gesture==other.gesture && item==other.item && purchase==other.purchase &&
-        box!=null && other.box!=null && box.agrees(other.box) &&
+        (goal!=FarmGoal.NAVIGATE || evidence==other.evidence) && box!=null && other.box!=null && box.agrees(other.box) &&
         (if(destination==null) other.destination==null else other.destination!=null && destination.agrees(other.destination))
     fun harvestTap()=goal==FarmGoal.HARVEST && gesture=="TAP"
     fun targetLimits():Boolean {
@@ -57,4 +57,15 @@ data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val 
         return GestureSpec.drag(a.first,a.second,b.first,b.second)
     }
 
+}
+
+/** Bounded translation and scale around an independently grounded anchor. */
+internal fun relativeBox(source:AgentBox,oldAnchor:AgentBox,newAnchor:AgentBox):AgentBox? {
+    if(!source.valid() || !oldAnchor.valid() || !newAnchor.valid())return null
+    val sx=(newAnchor.x2-newAnchor.x1).toDouble()/(oldAnchor.x2-oldAnchor.x1)
+    val sy=(newAnchor.y2-newAnchor.y1).toDouble()/(oldAnchor.y2-oldAnchor.y1)
+    if(sx !in .5..2.0 || sy !in .5..2.0 || kotlin.math.abs(sx/sy-1.0)>.20)return null
+    fun x(v:Int)=kotlin.math.round(newAnchor.x+(v-oldAnchor.x)*sx).toInt()
+    fun y(v:Int)=kotlin.math.round(newAnchor.y+(v-oldAnchor.y)*sy).toInt()
+    return AgentBox(x(source.x1),y(source.y1),x(source.x2),y(source.y2)).takeIf { it.valid() }
 }
