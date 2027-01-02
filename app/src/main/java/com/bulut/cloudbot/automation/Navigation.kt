@@ -15,7 +15,7 @@ internal object Navigation {
         listOf("shop","truck","boat","animal","production").any { GoldPurchase.semantic(objects,"context:"+it).isNotEmpty() } ||
         objects.any { it.id?.startsWith("visual:stock-header:")==true || (rf(it) && it.detectorClass in setOf("rss-empty-crate","rss-filled-crate","rss-sold-crate")) }
     private fun overlaps(a:Region,b:Region)=a.x<b.x+b.width && b.x<a.x+a.width && a.y<b.y+b.height && b.y<a.y+a.height
-    fun intersectsStructure(objects:List<SceneObject>,r:Region)=objects.any { rf(it) && it.detectorClass in anchors && overlaps(it.bounds,r) }
+    fun intersectsStructure(objects:List<SceneObject>,r:Region)=objects.any { rf(it) && (it.detectorClass in anchors || it.kind==ObjectKind.MACHINE) && overlaps(it.bounds,r) }
     private fun close(objects:List<SceneObject>,w:Int,h:Int)=objects.filter { rf(it) && it.detectorClass=="close-button" &&
         it.bounds.x>w/2 && it.bounds.y<h/3 }.singleOrNull()
     private fun knownView(objects:List<SceneObject>)=objects.any { it.id?.startsWith("visual:stock-header:")==true } ||

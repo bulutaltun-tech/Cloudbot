@@ -26,7 +26,7 @@ class BuiltInReflexTest {
         assertNull(BuiltInReflex.open(FarmTask.PLANT,opening+o("negative",tile,id="learn_negative:wheat",evidence=ObjectEvidence.LOCAL_REFERENCE),w,h,crops))
         val plan=open()
         assertTrue(TaskPolicy.permits(FarmTask.PLANT,plan,null,false))
-        assertEquals(AgentRoute.BUILTIN,ReflexPlanner.choose(WorldState(FarmTask.PLANT,1,intArrayOf(0),2,false,false,0,builtin=true)))
+        assertEquals(plan,VisualSelector().choose(listOf(Opportunity(FarmTask.PLANT,plan,OpportunityRoute.FIELD,90)),1)?.plan)
         assertNull(BuiltInReflex.open(FarmTask.PLANT,opening,w,h,crops,plan.copy(box=AgentBox(100,100,200,200))))
     }
     @Test fun seedRequiresSelectedTileDistinctIconAndPositiveStock() {
@@ -59,12 +59,14 @@ class BuiltInReflexTest {
     }
     @Test fun harvestCannotUseUnidentifiedCropOrPickerContainer() {
         val ripe=listOf(pattern(FieldState.RIPE),o("field-cell-mature",tile,ObjectKind.FIELD,state=FieldState.RIPE))
-        assertNull(BuiltInReflex.open(FarmTask.HARVEST,ripe,w,h,crops))
+        assertEquals("open field picker probe",BuiltInReflex.open(FarmTask.HARVEST,ripe,w,h,crops)?.expected)
         val tap=BuiltInReflex.open(FarmTask.HARVEST,ripe+o("crop-wheat-4",tile,ObjectKind.CROP,"wheat"),w,h,crops)!!
         val tools=listOf(o("field-cell-first-mature",tile,ObjectKind.FIELD,state=FieldState.RIPE),
             o("field-tool-foice",Region(100,200,240,260)))
         assertNull(BuiltInReflex.followup(tap,tools,w,h,emptyMap(),crops){20.0})
         val drag=BuiltInReflex.followup(tap,tools+o("harvest-tool",Region(140,250,80,80)),w,h,emptyMap(),crops){20.0}!!
+        assertNotNull(BuiltInReflex.followup(tap,listOf(tools.first(),o("harvest-tool",Region(140,250,80,80))),w,h,emptyMap(),crops){20.0})
+        assertNull(BuiltInReflex.followup(tap,listOf(o("harvest-tool",Region(140,250,80,80))),w,h,emptyMap(),crops){20.0})
         assertTrue(BuiltInReflex.verified(drag,opening,w,h,12.0))
         assertFalse(BuiltInReflex.verified(drag,ripe,w,h,12.0))
     }

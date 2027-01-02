@@ -3,7 +3,7 @@ package com.bulut.cloudbot.automation
 /** Opportunities exist only when a current frame grounds a plan. Nothing is enqueued ahead of time. */
 internal enum class OpportunityRoute { FIELD, LEARNED_HARVEST, MEMORY, VISIBLE, PURCHASE, NAVIGATION }
 internal data class Opportunity(val task:FarmTask,val plan:AgentPlan,val route:OpportunityRoute,val urgency:Int)
-internal class AutonomousPlanner {
+internal class VisualSelector {
     private data class History(val task:FarmTask,val plan:AgentPlan,val until:Long,val failures:Int,val uncertain:Boolean)
     private val history=mutableListOf<History>()
     private val lastRun=mutableMapOf<FarmTask,Long>()
@@ -39,10 +39,14 @@ internal class AutonomousPlanner {
         lastRun[task]=now;idleScans=0
         if(history.size>256) { val removable=history.indexOfFirst { !it.uncertain };if(removable>=0)history.removeAt(removable) }
     }
-    fun waitMs():Long {
-        // Minor HUD animations do not reset backoff; even a changing scene with no plan slows down.
+    fun waitMs(sceneChanged:Boolean=false):Long {
+        if(sceneChanged) idleScans=0
         idleScans=idleScans.coerceAtMost(5)+1
         return (1_500L * (1L shl (idleScans-1))).coerceAtMost(10_000L)
     }
     fun active(){idleScans=0}
 }
+
+
+// Source compatibility for the existing regression suite.
+internal typealias AutonomousPlanner = VisualSelector

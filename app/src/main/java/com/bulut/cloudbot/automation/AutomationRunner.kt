@@ -28,7 +28,7 @@ class AutomationRunner(
     private var pickerItem:String?=null
     private var harvestOpenedAt=0L
     private val worldTracker=WorldTracker()
-    private val autonomous=AutonomousPlanner()
+    private val autonomous=VisualSelector()
     private var activePlan:AgentPlan?=null
     private var activeRoute:OpportunityRoute?=null
     private var dispatchedInTransaction=false
@@ -111,6 +111,7 @@ class AutomationRunner(
 
     fun start() {
         if(running) return
+        if(!app.detectorVision.enabled) { changed("Eğitilmiş görsel motor etkin değil.");return }
         if(CloudAccessService.targetPackage!=GAME_PACKAGE || CloudAccessService.activePackage()!=GAME_PACKAGE) {
             changed("Görev motoru yalnızca Hay Day ekranında başlatılır.");return
         }
@@ -179,7 +180,7 @@ class AutomationRunner(
     }
     private fun trace(phase:String, reason:String, plan:AgentPlan?=null, metrics:String="") {
         fun box(b:AgentBox?)=b?.let { "[${it.x1},${it.y1},${it.x2},${it.y2}]" } ?: "none"
-        app.errors.recordAgent(phase,"attempt=$attempt reason=$reason task=${activeTask?.name ?: "none"} goal=${plan?.goal?.name ?: "none"} gesture=${plan?.gesture ?: "none"} source=${box(plan?.box)} destination=${box(plan?.destination)} $metrics")
+        app.errors.recordAgent(phase,"attempt=$attempt reason=$reason task=${activeTask?.name ?: "none"} goal=${plan?.goal?.name ?: "none"} gesture=${plan?.gesture ?: "none"} source=${box(plan?.box)} destination=${box(plan?.destination)} coord=normalized1000 $metrics")
     }
     private fun rejected(token:Long,phase:String,reason:String,plan:AgentPlan?=null,metrics:String="",delay:Long=2600) {
         trace(phase,reason,plan,metrics)
@@ -267,40 +268,47 @@ class AutomationRunner(
             val options=mutableListOf<Opportunity>()
             val rejects=linkedMapOf<String,Int>()
             fun reject(reason:String) { rejects[reason]=(rejects[reason] ?: 0)+1 }
+            val modelSeen=result.objects.any { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE && it.confidence>=.80 }
+            if(!modelSeen) reject("TRAINED_MODEL_NO_EVIDENCE")
             val commerce=GoldPurchase.semantic(result.objects,"context:shop").isNotEmpty() ||
                 GoldPurchase.semantic(result.objects,"offer:").isNotEmpty()
-            if(!GoldPurchase.flagged(result.objects)) {
+            if(modelSeen && !GoldPurchase.flagged(result.objects)) {
                 if(commerce) {
                     GoldPurchase.propose(result.objects,first.sourceWidth,first.sourceHeight,cropIds,needed(now),stockIds)?.let {
                         options.add(Opportunity(FarmTask.RESTOCK,it,OpportunityRoute.PURCHASE,115))
                     }
                 } else {
                     BuiltInReflex.openAll(FarmTask.HARVEST,result.objects,first.sourceWidth,first.sourceHeight,cropIds,reject=::reject).forEach {
-                        options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 83 else 94))
+                        options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 92 else 98))
                     }
                     BuiltInReflex.openAll(FarmTask.PLANT,result.objects,first.sourceWidth,first.sourceHeight,cropIds,reject=::reject).forEach {
-                        options.add(Opportunity(FarmTask.PLANT,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 81 else 90))
+                        options.add(Opportunity(FarmTask.PLANT,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 86 else 94))
                     }
-                    learnedHarvest(first)?.let { options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.LEARNED_HARVEST,89)) }
+                    learnedHarvest(first)?.takeIf { plan ->
+                        result.objects.any { o -> o.evidence==ObjectEvidence.RF_DETR_CANDIDATE && o.confidence>=.80 &&
+                            (o.fieldState==FieldState.RIPE || o.id==plan.item) &&
+                            BuiltInReflex.box(o.bounds,first.sourceWidth,first.sourceHeight)?.let { b -> plan.box?.agrees(b)==true }==true }
+                    }?.let { options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.LEARNED_HARVEST,89)) }
                     VisibleRoutine.propose(result.objects,first.sourceWidth,first.sourceHeight,stockIds,stock,::recipe).forEach { (task,plan) ->
                         options.add(Opportunity(task,plan,OpportunityRoute.VISIBLE,urgency(task)))
                     }
                     app.taskBehavior.opportunities(first).forEach { (task,plan) ->
                         // Old demonstrations are observation-based, never an authority to purchase.
-                        if(task !in setOf(FarmTask.RESTOCK,FarmTask.HARVEST,FarmTask.EXPLORE) &&
+                        if(result.objects.any { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE && it.confidence>=.80 } &&
+                            task !in setOf(FarmTask.RESTOCK,FarmTask.HARVEST,FarmTask.EXPLORE) &&
                             !(task==FarmTask.PLANT && plan.gesture=="DRAG") &&
                             TaskPolicy.permits(task,plan,app.farmCatalog?.item(plan.item)?.kind,false))
                             options.add(Opportunity(task,plan,OpportunityRoute.MEMORY,urgency(task)-8))
                     }
                 }
             }
-            if(!GoldPurchase.flagged(result.objects)) Navigation.propose(result.objects,first.sourceWidth,first.sourceHeight,ownedView).forEach {
+            if(modelSeen && !GoldPurchase.flagged(result.objects)) Navigation.propose(result.objects,first.sourceWidth,first.sourceHeight,ownedView).forEach {
                 options.add(Opportunity(FarmTask.EXPLORE,it,OpportunityRoute.NAVIGATION,
                     if(it.evidence=="close view") 15 else if(it.evidence=="inspect orderboard") 52 else 45))
             }
             if(GoldPurchase.flagged(result.objects))reject("PAYMENT_OR_PREMIUM_TEXT")
             if(Navigation.modal(result.objects))reject("MODAL_VISIBLE")
-            if(stock.isEmpty())reject("STOCK_NOT_OBSERVED")
+            if(stock.isEmpty() && options.none { it.task==FarmTask.HARVEST || it.task==FarmTask.EXPLORE })reject("STOCK_NOT_OBSERVED")
             val world=worldTracker.observe(FarmTask.STOCK_AUDIT,wall,finger,result.objects,app.inventory.snapshot(),false,false)
             // Scope is assigned only after the visible candidates compete. Check plan validity before ranking.
             val viable=options.filter { option ->
@@ -316,7 +324,7 @@ class AutomationRunner(
             trace("AUTO_REJECTS","COUNTS",metrics=rejects.entries.joinToString(" ") { "${it.key}=${it.value}" })
             release(first)
             if(winner==null) {
-                val delay=autonomous.waitMs()
+                val delay=autonomous.waitMs(world.sceneChanged)
                 changed("Güvenli hedef yok • ${rejects.keys.firstOrNull() ?: "tekrar sınırı"} • ${delay/1000} sn")
                 trace("AUTO","IDLE_BACKOFF",metrics="ms=$delay")
                 // Rotate references during idle without another immediate scan.
@@ -328,10 +336,9 @@ class AutomationRunner(
             activeTask=winner.task;activePlan=winner.plan;activeRoute=winner.route
             builtinAction=winner.route==OpportunityRoute.FIELD;memoryAction=winner.route==OpportunityRoute.MEMORY
             autonomous.active()
-            val route=ReflexPlanner.choose(world.copy(task=winner.task,learned=memoryAction,
-                ripe=winner.route==OpportunityRoute.LEARNED_HARVEST,builtin=winner.route in setOf(OpportunityRoute.FIELD,OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE,OpportunityRoute.NAVIGATION)))
-            trace("GOAP",route.name,winner.plan,"opportunity=${winner.route.name}")
-            if(route==AgentRoute.WAIT) { recordFailure(false);again(token,2000);return@scene }
+            trace("VISUAL_SELECTOR",winner.route.name,winner.plan,"opportunity=${winner.route.name}")
+            // The selected visual opportunity directly enters the bounded executor.
+            // No second GOAP or behavior-tree decision can veto it.
             stage(ActionStage.CONFIRM)
             main.postDelayed({ if(live(token)) when(winner.route) {
                 OpportunityRoute.FIELD -> confirmBuiltin(token,winner.task,winner.plan)
@@ -364,7 +371,7 @@ class AutomationRunner(
             val plan=if(op.route==OpportunityRoute.PURCHASE)
                 GoldPurchase.propose(frame.objects,frame.sourceWidth,frame.sourceHeight,cropIds,needed(SystemClock.elapsedRealtime()),stockIds)
             else VisibleRoutine.propose(frame.objects,frame.sourceWidth,frame.sourceHeight,stockIds,
-                app.inventory.freshVisual(System.currentTimeMillis()),::recipe).firstOrNull { it.first==op.task }?.second
+                app.inventory.freshVisual(System.currentTimeMillis()),::recipe).firstOrNull { it.first==op.task && op.plan.agrees(it.second) }?.second
             if(plan==null || !op.plan.agrees(plan) || invalidReason(plan)!=null) {
                 release(frame);rejected(token,"CONFIRM","VISIBLE_DISAGREEMENT",op.plan);return@scene
             }
@@ -397,7 +404,7 @@ class AutomationRunner(
                 val safe=before.geometry==frame.geometry && initial!=null && drag!=null && initial.agrees(drag)
                 release(before)
                 if(!safe || drag==null) {
-                    trace("PICKER","BUILTIN_UNCONFIRMED",tap,"stockConfirmed=${stocks.size} initial=${initial!=null} current=${drag!=null}")
+                    trace("PICKER","BUILTIN_UNCONFIRMED",tap,"stockConfirmed=${stocks.size} initial=${initial!=null} current=${drag!=null} selected=${frame.objects.count { it.detectorClass in setOf("field-cell-first-mature","field-cell-first-empty") }} tools=${frame.objects.count { it.detectorClass in setOf("harvest-tool","field-tool-foice","field-tool-seed") }}")
                     release(frame);recordFailure(true);changed("Araç/stok belirsiz; bu hedef askıya alındı.");again(token,4000);return@scene
                 }
                 if(tap.goal==FarmGoal.HARVEST) { harvestPickerVerified=true;pickerItem=tap.item }
@@ -682,4 +689,3 @@ class AutomationRunner(
                 } else again(token,if(plan.goal==FarmGoal.HARVEST) 1600 else 1800)
     }
 }
-

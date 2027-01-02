@@ -42,7 +42,7 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
     val installed get()=bundled
     val enabled get()=installed && prefs.getBoolean("enabled",true)
     val status get()=if(enabled) "Etkin • 712 sınıf • CPU" else if(installed) "Model hazır • kapalı" else "Model bulunamadı"
-    val timeoutMs get()=if(session==null) 4500L else 2200L
+    val timeoutMs get()=if(session==null) 8500L else 6500L
     fun enable(value:Boolean) { prefs.edit().putBoolean("enabled",value).apply();if(!value)release() }
     private fun resourcesSafe():Boolean {
         val am=context.getSystemService(ActivityManager::class.java) ?: return false
@@ -106,33 +106,67 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
         val geometry=frame.geometry
         val size=RfDetrDecoder.SIZE
         // RF-DETR uses direct bilinear resize, not YOLO letterbox; snapshot before borrowed frame expires.
-        val pixel=try {
-            val reduced=Bitmap.createScaledBitmap(frame.bitmap,size,size,true)
-            try { IntArray(size*size).also { reduced.getPixels(it,0,size,0,0,size,size) } }
-            finally { if(reduced!==frame.bitmap) reduced.recycle() }
+        // Direct image + overlapping local views. Snapshot while capture ownership is valid.
+        val views=try {
+            val full=Region(0,0,geometry.imageWidth,geometry.imageHeight)
+            val regions=listOf(full)+RfTileViews.regions(full.width,full.height)
+            regions.map { region ->
+                val crop=Bitmap.createBitmap(frame.bitmap,region.x,region.y,region.width,region.height)
+                try {
+                    val reduced=Bitmap.createScaledBitmap(crop,size,size,true)
+                    try { region to IntArray(size*size).also { reduced.getPixels(it,0,size,0,0,size,size) } }
+                    finally { if(reduced!==crop) reduced.recycle() }
+                } finally { if(crop!==frame.bitmap) crop.recycle() }
+            }
         } catch(e:Exception) {busy.set(false);done(emptyList());return}
         catch(e:OutOfMemoryError) {busy.set(false);release();done(emptyList());return}
         worker.execute {
             val start=SystemClock.elapsedRealtime()
             val objects=try {
                 if(!resourcesSafe() || !enabled || releaseQueued.get()) {journal.recordAgent("RF_DETR","skip=RESOURCE_OR_DISABLED freeThresholdMB=768");closeSession();emptyList()} else {
-                    val n=pixel.size;val rgb=FloatArray(n*3)
-                    for(i in pixel.indices) { val p=pixel[i]
-                        rgb[i]=(((p shr 16) and 255)/255f-.485f)/.229f
-                        rgb[i+n]=(((p shr 8) and 255)/255f-.456f)/.224f
-                        rgb[i+2*n]=((p and 255)/255f-.406f)/.225f
-                    }
                     val s=session ?: open().also {session=it}
-                    val detections=OnnxTensor.createTensor(OrtEnvironment.getEnvironment(),FloatBuffer.wrap(rgb),longArrayOf(1,3,size.toLong(),size.toLong())).use { tensor ->
-                        s.run(mapOf("input" to tensor)).use { result ->
-                            @Suppress("UNCHECKED_CAST")
-                            val boxes=result.get("dets").get().value as Array<Array<FloatArray>>
-                            @Suppress("UNCHECKED_CAST")
-                            val logits=result.get("labels").get().value as Array<Array<FloatArray>>
-                            require(boxes.size==1 && logits.size==1)
-                            RfDetrDecoder.decode(boxes[0],logits[0],geometry.imageWidth,geometry.imageHeight)
+                    fun infer(view:Pair<Region,IntArray>):List<RfDetection> {
+                        val (region,pixel)=view
+                        val n=pixel.size;val rgb=FloatArray(n*3)
+                        for(i in pixel.indices) { val p=pixel[i]
+                            rgb[i]=(((p shr 16) and 255)/255f-.485f)/.229f
+                            rgb[i+n]=(((p shr 8) and 255)/255f-.456f)/.224f
+                            rgb[i+2*n]=((p and 255)/255f-.406f)/.225f
                         }
+                        return OnnxTensor.createTensor(OrtEnvironment.getEnvironment(),FloatBuffer.wrap(rgb),longArrayOf(1,3,size.toLong(),size.toLong())).use { tensor ->
+                            s.run(mapOf("input" to tensor)).use { result ->
+                                @Suppress("UNCHECKED_CAST")
+                                val boxes=result.get("dets").get().value as Array<Array<FloatArray>>
+                                @Suppress("UNCHECKED_CAST")
+                                val logits=result.get("labels").get().value as Array<Array<FloatArray>>
+                                require(boxes.size==1 && logits.size==1)
+                                RfDetrDecoder.decode(boxes[0],logits[0],region.width,region.height)
+                            }
+                        }.mapNotNull { RfTileViews.remap(it,region,geometry.imageWidth,geometry.imageHeight) }
                     }
+                    val full=infer(views.first())
+                    val fieldNames=setOf("field-cell-empty","field-cell-mature","field-cell-first-empty","field-cell-first-mature")
+                    val toolNames=setOf("field-tool-foice","field-tool-seed","harvest-tool")
+                    val found=full.filter { it.score>=.80f }.map { labels[it.classId] }.toSet()
+                    val needsDetail=found.none { it in fieldNames } ||
+                        (found.any { it in setOf("field-cell-first-empty","field-cell-first-mature","field-tool-foice") } &&
+                            ("harvest-tool" !in found && "field-tool-seed" !in found) )
+                    val extra=mutableListOf<RfDetection>()
+                    var scanned=1
+                    if(needsDetail) for(view in views.drop(1)) {
+                        if(!enabled || releaseQueued.get() || !resourcesSafe())break
+                        if(SystemClock.elapsedRealtime()-start>timeoutMs-1200L)break
+                        val detail=infer(view)
+                        val seedVisible="field-tool-seed" in found || detail.any { labels[it.classId]=="field-tool-seed" && it.score>=.80f }
+                        extra.addAll(detail.filter { d ->
+                            val name=labels[d.classId]
+                            d.score>=.80f && (name in fieldNames || name in toolNames ||
+                                name=="empty-field" || name.startsWith("crop-") ||
+                                (seedVisible && lexicon.resolve(name)?.kind==ObjectKind.CROP))
+                        });scanned++
+                    }
+                    val detections=RfTileViews.merge(full+extra)
+                    journal.recordAgent("RF_DETR_DETAIL","views=$scanned full=${full.size} local=${extra.size} retained=${detections.size}")
                     val mapped=detections.mapNotNull { d ->
                         val name=labels[d.classId]
                         val semantic=RfSceneMapping.resolve(name,lexicon)

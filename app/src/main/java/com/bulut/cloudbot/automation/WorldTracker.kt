@@ -15,7 +15,7 @@ internal class WorldTracker {
     fun reset(){tracks=emptyList();previous=null;nextId=1}
     fun observe(task:FarmTask,now:Long,fingerprint:IntArray,objects:List<SceneObject>,
                 inventory:Map<String,InventoryObservation>,learned:Boolean,ripe:Boolean,builtin:Boolean=false):WorldState {
-        val changed=previous?.let { AgentFingerprint.difference(it,fingerprint)>2.0 } ?: true
+        val changed=previous?.let { AgentFingerprint.difference(it,fingerprint)>8.0 } ?: true
         val remaining=tracks.toMutableList()
         tracks=objects.take(384).map { candidate ->
             val matches=remaining.filter { old -> old.candidate.kind==candidate.kind &&

@@ -31,45 +31,60 @@ internal object BuiltInReflex {
         val patterns=objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==state }
         // A grid hypothesis can open a picker, not authorize a harvest/plant drag.
         // RF-only fallback is limited to high-confidence individual cells.
-        val proposals=(patterns+fields.filter { it.detectorClass!="empty-field" && it.confidence>=.90 &&
-            patterns.none { p -> sameObject(p.bounds,it.bounds) } }).sortedWith(compareBy({it.bounds.y},{it.bounds.x}))
+        val direct=fields.filter { it.detectorClass!="empty-field" && it.confidence>=.90 }
+        val proposals=(direct+patterns.filter { p -> direct.none { sameObject(p.bounds,it.bounds) } })
+            .sortedWith(compareByDescending<SceneObject> { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }
+                .thenByDescending { it.confidence }.thenBy { it.bounds.y }.thenBy { it.bounds.x })
         if(proposals.isEmpty())reject("NO_FIELD_CANDIDATE")
         for(o in proposals) {
             val b=box(o.bounds,w,h)?.takeIf(::tile)
             if(b==null) { reject("FIELD_BOX");continue }
             if(negative(objects,o.bounds) || objects.any { rf(it) && it.fieldState!=null && it.fieldState!=state && sameObject(it.bounds,o.bounds) }) { reject("FIELD_CONFLICT");continue }
             val matched=fields.any { if(it.detectorClass=="empty-field") contains(it.bounds,o.bounds) else sameObject(it.bounds,o.bounds) }
-            val farm=Navigation.farmContext(objects)
+            val farm=Navigation.farmContext(objects) ||
+                (objects.any { rf(it) && it.kind==ObjectKind.MACHINE && it.confidence>=.90 } &&
+                    repeatedFieldPatches(patterns.map { it.bounds }).any { sameObject(it,o.bounds) })
             val crop=objects.filter { rf(it) && it.id in crops && it.detectorClass?.startsWith("crop-")==true &&
                 contains(it.bounds,o.bounds) }.mapNotNull { it.id }.distinct()
             if(crop.size>1) { reject("CROP_AMBIGUOUS");continue }
             val item=if(planting) "" else crop.singleOrNull().orEmpty()
-            if((!matched || (!planting && item.isBlank())) && (!farm || Navigation.intersectsStructure(objects,o.bounds))) {
+            val individuallyDetected=fields.any { it.detectorClass!="empty-field" && it.confidence>=.90 && sameObject(it.bounds,o.bounds) }
+            if(Navigation.intersectsStructure(objects,o.bounds) ||
+                ((!matched || (!planting && item.isBlank())) && !farm && !individuallyDetected)) {
                 reject(if(!matched)"NO_RF_FIELD_OR_FARM_CONTEXT" else "NO_CROP_OR_FARM_CONTEXT");continue
             }
-            val probe=!matched || (!planting && item.isBlank()) || o.evidence==ObjectEvidence.RF_DETR_CANDIDATE
+            val probe=!matched || (!planting && item.isBlank())
             val cue=if(planting) "empty field" else if(item.isBlank()) "unidentified ripe field" else "ripe crop"
             val plan=AgentPlan(task.goal,"TAP",b,null,item,cue,if(probe)"open field picker probe" else "open field picker")
-            if(plan.targetLimits() && (previous==null || previous.agrees(plan)))plans.add(plan) else reject("PLAN_BOUNDS_OR_DISAGREEMENT")
+            if(plan.targetLimits() && (previous==null || fieldPlanAgrees(previous,plan)))plans.add(plan) else reject("PLAN_BOUNDS_OR_DISAGREEMENT")
             if(plans.size>=32)break
         }
         return plans
     }
+    private fun fieldPlanAgrees(previous:AgentPlan,current:AgentPlan):Boolean =
+        previous.goal==current.goal && previous.gesture==current.gesture && previous.item==current.item &&
+            previous.box?.let { a -> current.box?.let { b ->
+                val ra=Region(a.x1,a.y1,a.x2-a.x1,a.y2-a.y1)
+                val rb=Region(b.x1,b.y1,b.x2-b.x1,b.y2-b.y1)
+                sameObject(ra,rb) && kotlin.math.abs(a.x-b.x)<=minOf(ra.width,rb.width)*.40 &&
+                    kotlin.math.abs(a.y-b.y)<=minOf(ra.height,rb.height)*.40
+            } }==true
     /** Stock value is taken only from the visible picker, never an old manual count. */
     fun followup(tap:AgentPlan,objects:List<SceneObject>,w:Int,h:Int,stock:Map<String,Int>,
                  crops:Set<String>,sourceDiff:(AgentBox)->Double):AgentPlan? {
         val target=tap.box ?: return null
+        if(GoldPurchase.flagged(objects))return null
         val planting=tap.goal==FarmGoal.PLANT
         val selected=control(objects,if(planting) "field-cell-first-empty" else "field-cell-first-mature")
         val matched=selected.filter { box(it.bounds,w,h)?.agrees(target)==true }
         if(matched.size!=1 || negative(objects,matched.single().bounds))return null
         val pickers=control(objects,if(planting) "field-tool-seed" else "field-tool-foice")
-        if(pickers.size!=1)return null
+        if(pickers.size>1 || (planting && pickers.size!=1))return null
         if(objects.any { rf(it) && it.detectorClass=="close-button" })return null
-        val picker=pickers.single()
+        val picker=pickers.singleOrNull()
         val icons=if(planting) objects.filter { rf(it) && it.id in crops && it.detectorClass?.startsWith("crop-")==false &&
-            (stock[it.id] ?: 0)>0 && contains(picker.bounds,it.bounds) }
-            else control(objects,"harvest-tool").filter { contains(picker.bounds,it.bounds) }
+            (stock[it.id] ?: 0)>0 && contains(picker!!.bounds,it.bounds) }
+            else control(objects,"harvest-tool").filter { picker==null || contains(picker.bounds,it.bounds) }.takeIf { it.size==1 }.orEmpty()
         for(icon in icons.sortedWith(compareByDescending<SceneObject> { if(planting) stock[it.id] ?: 0 else 0 }.thenBy {it.bounds.x})) {
             val source=box(icon.bounds,w,h) ?: continue
             if(negative(objects,icon.bounds) || !PickerGate.valid(source,target,sourceDiff(source)))continue
