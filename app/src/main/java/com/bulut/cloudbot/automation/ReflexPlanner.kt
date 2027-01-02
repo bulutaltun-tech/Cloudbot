@@ -2,8 +2,8 @@ package com.bulut.cloudbot.automation
 
 /** Planning facts describe evidence, not assumed game progress. Effects are predicted
  * milestones only. The runner must independently observe every transition. */
-internal enum class AgentFact { OBSERVED, LEARNED, RIPE, PROPOSED, GROUNDED, DONE }
-internal enum class AgentRoute { MEMORY, HARVEST, WAIT }
+internal enum class AgentFact { OBSERVED, LEARNED, RIPE, BUILTIN, PROPOSED, GROUNDED, DONE }
+internal enum class AgentRoute { MEMORY, HARVEST, BUILTIN, WAIT }
 internal data class GoapAction(val id:String,val requires:Set<AgentFact>,val adds:Set<AgentFact>,val cost:Int,val route:AgentRoute?=null)
 internal data class GoapPath(val actions:List<GoapAction>,val cost:Int)
 internal object GoalPlanner {
@@ -67,15 +67,17 @@ internal data class WorldState(val task:FarmTask,val observedAt:Long,val fingerp
     val candidates:Int,val learned:Boolean,val ripe:Boolean,val stockKnown:Int,
     val objects:List<TrackedObservation> = emptyList(),
     val stock:Map<String,com.bulut.cloudbot.knowledge.InventoryObservation> = emptyMap(),
-    val sceneChanged:Boolean=true)
+    val sceneChanged:Boolean=true,val builtin:Boolean=false)
 internal object ReflexPlanner {
     private val actions=listOf(
+        GoapAction("built-in visual routine",setOf(AgentFact.OBSERVED,AgentFact.BUILTIN),setOf(AgentFact.PROPOSED),1,AgentRoute.BUILTIN),
         GoapAction("learned transition",setOf(AgentFact.OBSERVED,AgentFact.LEARNED),setOf(AgentFact.PROPOSED),1,AgentRoute.MEMORY),
         GoapAction("ripe crop reference",setOf(AgentFact.OBSERVED,AgentFact.RIPE),setOf(AgentFact.PROPOSED),2,AgentRoute.HARVEST),
         GoapAction("independent grounding",setOf(AgentFact.PROPOSED),setOf(AgentFact.GROUNDED),1),
         GoapAction("fresh dispatch and observed verification",setOf(AgentFact.GROUNDED),setOf(AgentFact.DONE),1))
     fun choose(world:WorldState):AgentRoute {
         val facts=mutableSetOf(AgentFact.OBSERVED)
+        if(world.builtin) facts.add(AgentFact.BUILTIN)
         if(world.task!=FarmTask.HARVEST && world.learned) facts.add(AgentFact.LEARNED)
         if(world.task==FarmTask.HARVEST && world.ripe) facts.add(AgentFact.RIPE)
         return GoalPlanner.solve(facts,setOf(AgentFact.DONE),actions)?.actions?.firstOrNull()?.route ?: AgentRoute.WAIT

@@ -32,7 +32,7 @@ object SceneCatalog {
             "lamb" to "Kuzu","goat" to "Keçi","honey_bee" to "Bal arısı",
             "duck" to "Ördek","squirrel" to "Sincap","lobster" to "Istakoz"
         )
-        for (domain in catalog.domains.filter { it.recognitionReferences().isNotEmpty() }) {
+        for (domain in catalog.domains.filter { it.category in setOf("tree_crop","town_building","farm_animal","pet","sanctuary") }) {
             val kind = when (domain.category) {
                 "tree_crop" -> ObjectKind.CROP
                 "town_building" -> ObjectKind.MACHINE
@@ -43,9 +43,14 @@ object SceneCatalog {
                 refs.add(ReferenceEntry(label,ref))
             }
             aliases.add(domain.name to label)
+            aliases.add(domain.id to label)
             animals[domain.id.removePrefix("farm_animal_")]?.let { aliases.add(it to label) }
         }
         for (name in listOf("Tarla","Field")) aliases.add(name to SceneLabel(ObjectKind.FIELD,"field","Tarla"))
+        for (name in listOf("Silo","Barn","Ambar","Depo")) {
+            val id=if(name=="Silo") "silo" else "barn"
+            aliases.add(name to SceneLabel(ObjectKind.DETECTED_UNKNOWN,"visual:stock-header:"+id,name))
+        }
         val modules = mapOf("crops" to ObjectKind.FIELD,"orchard" to ObjectKind.CROP,
             "farm_animals" to ObjectKind.ANIMAL,"pets" to ObjectKind.ANIMAL,
             "sanctuary" to ObjectKind.ANIMAL,"feed" to ObjectKind.MACHINE,"production" to ObjectKind.MACHINE)

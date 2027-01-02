@@ -43,7 +43,7 @@ data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val 
             "DRAG" -> destination?.let { it.valid() && abs(b.x-it.x)+abs(b.y-it.y)>=35 }==true
             else -> false
         }) &&
-            (!harvestTap() || singleTile(b)) && (!(goal==FarmGoal.HARVEST && gesture=="DRAG") || destination?.let(::singleTile)==true)
+            (!(goal in setOf(FarmGoal.HARVEST,FarmGoal.PLANT) && gesture=="TAP") || singleTile(b)) && (!(goal in setOf(FarmGoal.HARVEST,FarmGoal.PLANT) && gesture=="DRAG") || destination?.let(::singleTile)==true)
     }
     fun spec(g:CaptureGeometry):GestureSpec? {
         if(!targetLimits()) return null

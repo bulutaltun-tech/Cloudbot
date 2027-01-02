@@ -14,7 +14,7 @@ internal class WorldTracker {
     private var nextId=1L
     fun reset(){tracks=emptyList();previous=null;nextId=1}
     fun observe(task:FarmTask,now:Long,fingerprint:IntArray,objects:List<SceneObject>,
-                inventory:Map<String,InventoryObservation>,learned:Boolean,ripe:Boolean):WorldState {
+                inventory:Map<String,InventoryObservation>,learned:Boolean,ripe:Boolean,builtin:Boolean=false):WorldState {
         val changed=previous?.let { AgentFingerprint.difference(it,fingerprint)>2.0 } ?: true
         val remaining=tracks.toMutableList()
         tracks=objects.take(384).map { candidate ->
@@ -27,6 +27,6 @@ internal class WorldTracker {
         }
         previous=fingerprint.copyOf()
         val stock=inventory.filterValues { now>=it.observedAt && now-it.observedAt<=InventoryAssessment.MAX_AGE_MS }
-        return WorldState(task,now,fingerprint,tracks.size,learned,ripe,stock.size,tracks,stock,changed)
+        return WorldState(task,now,fingerprint,tracks.size,learned,ripe,stock.size,tracks,stock,changed,builtin)
     }
 }

@@ -127,13 +127,17 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
                     }
                     val mapped=detections.mapNotNull { d ->
                         val name=labels[d.classId]
-                        val label=lexicon.resolve(name.replace('-',' ')) ?: lexicon.resolve(name) ?:
-                            (if(name.startsWith("crop-")) lexicon.resolve(name.removePrefix("crop-").replace(Regex("-[0-9]+$"),"").replace('-',' '))?.takeIf { it.kind==ObjectKind.CROP }
-                            else if(name in setOf("empty-field","field-cell-empty","field-cell-mature","field-cell-first-empty","field-cell-first-mature")) lexicon.resolve("field") else null)
-                            ?: SceneLabel(ObjectKind.DETECTED_UNKNOWN,"rfdetr:"+name,name)
+                        val semantic=RfSceneMapping.resolve(name,lexicon)
+                        val label=semantic.label
                         sceneObject(label.kind,label.id,label.name,d.bounds,geometry,d.score.toDouble(),ObjectEvidence.RF_DETR_CANDIDATE)
+                            ?.copy(fieldState=semantic.state,detectorClass=name,detectorClassId=d.classId)
                     }
-                    journal.recordAgent("RF_DETR","backend=CPU ms=${SystemClock.elapsedRealtime()-start} candidates=${detections.size} catalog=${mapped.count { it.kind!=ObjectKind.DETECTED_UNKNOWN }}")
+                    journal.recordAgent("RF_DETR","backend=CPU ms=${SystemClock.elapsedRealtime()-start} candidates=${detections.size} catalog=${mapped.count { it.id?.startsWith("visual:")==false && it.id?.startsWith("rfdetr:")==false }} structural=${mapped.count { it.id?.startsWith("visual:")==true }} unmapped=${mapped.count { it.id?.startsWith("rfdetr:")==true }}")
+                    mapped.take(16).chunked(4).forEach { group ->
+                        journal.recordAgent("RF_DETR_OBJECTS",group.joinToString(" | ") { o ->
+                            "${o.detectorClassId}:${o.detectorClass}->${o.id}:${o.fieldState ?: "-"}:${(o.confidence*100).toInt()}% @${o.bounds.x},${o.bounds.y},${o.bounds.width},${o.bounds.height}"
+                        })
+                    }
                     if(!resourcesSafe()) {closeSession();emptyList()} else mapped
                 }
             } catch(e:Exception) {journal.record(ErrorCode.VISION_FAILED,e);closeSession();emptyList()}

@@ -11,7 +11,8 @@ data class DebugSnapshot(
     val rois: Map<HudKind,Region> = emptyMap(),
     val rawCounters: List<HudReading> = emptyList(),
     val confirmedCounters: List<HudReading> = emptyList(),
-    val geometry: com.bulut.cloudbot.capture.CaptureGeometry? = null
+    val geometry: com.bulut.cloudbot.capture.CaptureGeometry? = null,
+    val numbers: List<OcrCandidate> = emptyList()
 ) {
     fun release() { if (!bitmap.isRecycled) bitmap.recycle() }
 

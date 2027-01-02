@@ -33,6 +33,29 @@ class AutomationRunner(
     private val worldTracker=WorldTracker()
     private val unknownScans=mutableMapOf<FarmTask,Int>()
     private var memoryAction=false
+    private var builtinAction=false
+    private var lastStock:VisualStock.Reading?=null
+    private var lastStockGeometry:com.bulut.cloudbot.capture.CaptureGeometry?=null
+    private var lastStockAt=0L
+    private val cropIds by lazy { app.farmCatalog?.items.orEmpty().filter { it.kind=="crop" }.map { it.id }.toSet() }
+    private val stockIds by lazy { app.farmCatalog?.items.orEmpty().filter { it.kind!="machine" }.map { it.id }.toSet() }
+    private fun stockReading(frame:DebugSnapshot)=VisualStock.read(frame.objects,frame.numbers,frame.sourceWidth,frame.sourceHeight,stockIds)
+    private fun observeStock(frame:DebugSnapshot):Map<String,Int> {
+        val reading=stockReading(frame)
+        val now=System.currentTimeMillis()
+        val agreed=if(lastStockGeometry==frame.geometry && now-lastStockAt in 0..10_000L)
+            VisualStock.consensus(lastStock,reading) else emptyMap()
+        lastStock=reading;lastStockGeometry=frame.geometry;lastStockAt=now
+        if(agreed.isNotEmpty()) {
+            for((id,count) in agreed) {
+                val item=app.farmCatalog?.item(id) ?: continue
+                runCatching { app.inventory.saveVisual(item,count,now) }.onFailure { app.errors.record(ErrorCode.DECISION_FAILED,it) }
+            }
+        }
+        trace("STOCK",if(agreed.isNotEmpty()) "TWO_FRAME_MATCH" else if(reading!=null) "AWAIT_SECOND" else "NO_CONTEXT_PAIR",
+            metrics="context=${reading?.context ?: "none"} numbers=${frame.numbers.size} pairs=${reading?.counts?.size ?: 0} confirmed=${agreed.size} ids=${agreed.entries.take(8).joinToString(",") { "${it.key}:${it.value}" }}")
+        return agreed
+    }
     private fun resourcesSafe():Boolean {
         val am=app.getSystemService(android.app.ActivityManager::class.java) ?: return false
         val info=android.app.ActivityManager.MemoryInfo();am.getMemoryInfo(info)
@@ -48,7 +71,7 @@ class AutomationRunner(
         activeTask?.let { app.tasks.record(it,value,if(delay>0) System.currentTimeMillis()+delay else 0) }
     }
     private fun defer(value:TaskStage,delay:Long) {
-        stage(value,delay);activeTask=null;harvestPickerVerified=false;pickerItem=null;followups=0;memoryAction=false
+        stage(value,delay);activeTask=null;harvestPickerVerified=false;pickerItem=null;followups=0;memoryAction=false;builtinAction=false
     }
     private var index:SceneCatalog.Index?=null
     private var templates=emptyList<SceneTemplate>()
@@ -73,7 +96,7 @@ class AutomationRunner(
         if(app.tasks.selected().isEmpty()) { changed("Önce Görev yönetiminden görev seç.");return }
         if(!resourcesSafe()) { changed("RAM/sıcaklık koşulları sağlanmadı.");return }
         running=true;learningPending=false;actions=0;attempt=0;consecutiveRejects=0;lastReject="";harvestPickerVerified=false;offset=0
-        app.tasks.resetInterrupted();activeTask=null;pickerItem=null;followups=0;recentScenes.clear();unknownScans.clear();worldTracker.reset();memoryAction=false
+        app.tasks.resetInterrupted();activeTask=null;pickerItem=null;followups=0;recentScenes.clear();unknownScans.clear();worldTracker.reset();memoryAction=false;builtinAction=false;lastStock=null;lastStockGeometry=null;lastStockAt=0
         val token=++generation
         changed("Refleks görev motoru hazırlanıyor…")
         prepare(token)
@@ -148,8 +171,8 @@ class AutomationRunner(
         lastReject="$phase/$reason"
         consecutiveRejects++
         changed("Görev motoru: $lastReject • dokunulmadı")
-        if(harvestPickerVerified) {
-            stop("Orak aşaması doğrulanamadı; tekrar dokunulmadı.");return
+        if(harvestPickerVerified || (builtinAction && plan?.gesture=="DRAG")) {
+            stop("Seçim aşaması doğrulanamadı; tekrar dokunulmadı.");return
         } else defer(TaskStage.REJECTED,TaskTiming.REJECT_MS)
         if(consecutiveRejects>=6) { stop("Görev motoru 6 kez adım doğrulayamadı: $lastReject. Hata günlüğünü incele.");return }
         if(consecutiveRejects%2==0 && (index?.references?.size ?: 0)>4) {
@@ -168,7 +191,11 @@ class AutomationRunner(
             if(result.visualFailure==VisionFailure.STALE || result.ocrFailure==VisionFailure.STALE) {
                 frame.release();trace("CAPTURE","STALE");stop("Görüntü eski.");return@analyzeScene
             }
-            frames.add(frame);trace("SCENE","READY",metrics="ms=${result.elapsedMs} candidates=${result.objects.size} refs=${result.scannedReferences} ocr=$useOcr");done(frame,result)
+            frames.add(frame)
+            val fields=result.objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN }
+            trace("SCENE","READY",metrics="ms=${result.elapsedMs} candidates=${result.objects.size} rf=${result.objects.count { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }} fields=${FieldState.entries.joinToString(",") { state -> "${state.name}:${fields.count { it.fieldState==state }}" }} refs=${result.scannedReferences} ocr=$useOcr")
+            if(useOcr) observeStock(frame)
+            done(frame,result)
         }
     }
     private fun invalidReason(plan:AgentPlan):String? {
@@ -210,13 +237,36 @@ class AutomationRunner(
             val finger=AgentFingerprint.screen(first.bitmap)
             val remembered=if(task!=FarmTask.HARVEST) app.taskBehavior.candidate(task,first) else null
             val harvest=if(task==FarmTask.HARVEST && !harvestPickerVerified) learnedHarvest(first) else null
+            val builtin=BuiltInReflex.open(task,result.objects,first.sourceWidth,first.sourceHeight,cropIds)
+            val audited=task==FarmTask.STOCK_AUDIT && stockReading(first)?.context?.startsWith("visual:stock-header:")==true
             val scanned=(unknownScans[task] ?: 0)+1
             val previous=recentScenes[task]
             val unchanged=previous!=null && TaskTiming.suppressSameScene(now,previous.first,AgentFingerprint.difference(previous.second,finger))
-            val world=worldTracker.observe(task,now,finger,result.objects,app.inventory.snapshot(),remembered!=null,harvest!=null)
+            val world=worldTracker.observe(task,now,finger,result.objects,app.inventory.snapshot(),remembered!=null,harvest!=null,builtin!=null)
             val route=ReflexPlanner.choose(world)
             trace("GOAP",route.name,metrics="candidates=${world.candidates} stockKnown=${world.stockKnown} changed=${world.sceneChanged} scans=$scanned")
             val tree=Selector(
+                Sequence(Condition { audited },Action {
+                    val initial=stockReading(first)
+                    val geometry=first.geometry
+                    release(first);stage(TaskStage.CONFIRM)
+                    main.postDelayed({ if(live(token)) scene(token) { frame,_ ->
+                        val agreed=if(geometry==frame.geometry) VisualStock.consensus(initial,stockReading(frame)) else emptyMap()
+                        release(frame)
+                        trace("STOCK_AUDIT",if(agreed.isNotEmpty()) "VERIFIED_READ" else "UNCONFIRMED",metrics="items=${agreed.size}")
+                        if(agreed.isNotEmpty()) { actions++;defer(TaskStage.VERIFIED,TaskTiming.WAIT_MS) }
+                        else defer(TaskStage.WAIT,TaskTiming.WAIT_MS)
+                        again(token,1000)
+                    } },350)
+                    NodeStatus.RUNNING
+                }),
+                Sequence(Condition { route==AgentRoute.BUILTIN },Action {
+                    val plan=builtin!!
+                    builtinAction=true;unknownScans.remove(task);release(first);stage(TaskStage.CONFIRM)
+                    trace("REFLEX","BUILTIN_TILE",plan)
+                    main.postDelayed({ if(live(token)) confirmBuiltin(token,task,plan) },350)
+                    NodeStatus.RUNNING
+                }),
                 Sequence(Condition { route==AgentRoute.MEMORY },Action {
                     val plan=remembered!!
                     memoryAction=true;unknownScans.remove(task);release(first);stage(TaskStage.CONFIRM)
@@ -231,19 +281,54 @@ class AutomationRunner(
                 }),
                 Action {
                     release(first);memoryAction=false
-                    unknownScans[task]=scanned.coerceAtMost(2)
+                    unknownScans[task]=scanned.coerceAtMost(1000000)
                     if(scanned==1 && !unchanged) {
                         trace("REFLEX","SECOND_OBSERVATION");defer(TaskStage.WAIT,1000);again(token,1000)
                     } else {
                         recentScenes[task]=now to finger
-                        trace("QUEUE",if(unchanged) "UNCHANGED_SCENE" else "NO_SAFE_LEARNED_ACTION")
+                        trace("QUEUE",if(unchanged) "UNCHANGED_SCENE" else "NO_SAFE_ROUTINE_OR_MEMORY")
                         defer(TaskStage.WAIT,TaskTiming.WAIT_MS)
-                        changed("${task.title} • eşleşen güvenli işlem yok; öğretilebilir")
+                        changed("${task.title} • güvenli hedef / gerekli ekran kanıtı yok")
                         again(token,1000)
                     }
                     NodeStatus.RUNNING
                 })
             tree.tick()
+        }
+    }
+    private fun confirmBuiltin(token:Long,task:FarmTask,first:AgentPlan) {
+        scene(token) { frame,_ ->
+            val plan=BuiltInReflex.open(task,frame.objects,frame.sourceWidth,frame.sourceHeight,cropIds,first)
+            if(plan==null || invalidReason(plan)!=null) {
+                release(frame);rejected(token,"CONFIRM","BUILTIN_DISAGREEMENT",first);return@scene
+            }
+            trace("CONFIRM","BUILTIN_TWO_FRAMES",plan)
+            fresh(token,frame,plan)
+        }
+    }
+    private fun builtinPicker(token:Long,before:DebugSnapshot,tap:AgentPlan) {
+        stage(TaskStage.FOLLOWUP)
+        scene(token) { first,_ ->
+            if(before.geometry!=first.geometry) { release(before);release(first);stop("Seçim geometrisi değişti.");return@scene }
+            val firstReading=stockReading(first)
+            val firstSource:(AgentBox)->Double={ box -> AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,box),AgentFingerprint.local(first.bitmap,box)) }
+            val initial=BuiltInReflex.followup(tap,first.objects,first.sourceWidth,first.sourceHeight,firstReading?.counts.orEmpty(),cropIds,firstSource)
+            release(first)
+            main.postDelayed({ if(live(token)) scene(token) { frame,_ ->
+                val stocks=VisualStock.consensus(firstReading,stockReading(frame))
+                val sourceDiff:(AgentBox)->Double={ box -> AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,box),AgentFingerprint.local(frame.bitmap,box)) }
+                val drag=BuiltInReflex.followup(tap,frame.objects,frame.sourceWidth,frame.sourceHeight,stocks,cropIds,sourceDiff)
+                val safe=before.geometry==frame.geometry && initial!=null && drag!=null && initial.agrees(drag)
+                release(before)
+                if(!safe || drag==null) {
+                    trace("PICKER","BUILTIN_UNCONFIRMED",tap,"stockConfirmed=${stocks.size} initial=${initial!=null} current=${drag!=null}")
+                    release(frame);stop("Ekim/hasat aracı veya stok doğrulanamadı; tekrar dokunulmadı.");return@scene
+                }
+                if(tap.goal==FarmGoal.HARVEST) { harvestPickerVerified=true;pickerItem=tap.item }
+                stage(TaskStage.PICKER_VERIFIED)
+                trace("PICKER","BUILTIN_TWO_FRAMES",drag,"stockConfirmed=${stocks.size}")
+                fresh(token,frame,drag)
+            } },350)
         }
     }
     private fun confirmBehavior(token:Long,task:FarmTask,first:AgentPlan) {
@@ -442,7 +527,6 @@ class AutomationRunner(
                     harvestPickerVerified=true;pickerItem=tap.item;stage(TaskStage.PICKER_VERIFIED)
                     trace("REFLEX","MEMORY_PICKER",drag)
                     if(invalidReason(drag)!=null) { release(frame);stop("Hasat görevi kapsam dışı.");return@scene }
-                    if(reviewTarget(token,frame,drag,"CONFIRM_OK")) return@scene
                     main.postDelayed({ if(live(token)) fresh(token,frame,drag) },550)
                     return@scene
                 }
@@ -465,6 +549,23 @@ class AutomationRunner(
         }
     }
     private fun verify(token:Long,before:DebugSnapshot,plan:AgentPlan) {
+        if(builtinAction) {
+            if(plan.gesture=="TAP") {
+                if(plan.harvestTap()) harvestOpenedAt=SystemClock.elapsedRealtime()
+                builtinPicker(token,before,plan);return
+            }
+            // A successful dispatch might consume stock even if the result is uncertain.
+            if(plan.item.isNotEmpty()) runCatching { app.inventory.invalidateVisual(plan.item) }.onFailure { app.errors.record(ErrorCode.DECISION_FAILED,it) }
+            lastStock=null;lastStockGeometry=null;lastStockAt=0
+            scene(token) { after,_ ->
+                val target=plan.destination
+                val changed=if(target!=null) AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,target),AgentFingerprint.local(after.bitmap,target)) else 0.0
+                val ok=before.geometry==after.geometry && BuiltInReflex.verified(plan,after.objects,after.sourceWidth,after.sourceHeight,changed)
+                trace("VERIFY",if(ok) "BUILTIN_STATE_TRANSITION" else "BUILTIN_STATE_UNCONFIRMED",plan,"targetDiff=$changed")
+                finishVerification(token,before,after,plan,ok)
+            }
+            return
+        }
         if(plan.harvestTap()) {
             harvestOpenedAt=SystemClock.elapsedRealtime()
             stage(TaskStage.FOLLOWUP)
@@ -501,7 +602,7 @@ class AutomationRunner(
     }
     private fun finishVerification(token:Long,before:DebugSnapshot,after:DebugSnapshot,plan:AgentPlan,ok:Boolean) {
                 if(plan.goal==FarmGoal.HARVEST && plan.gesture=="DRAG" && plan.box!=null && plan.destination!=null) {
-                    if(!ok) behavior.retire(plan.item,plan.box,plan.destination,before)
+                    if(!ok && !builtinAction) behavior.retire(plan.item,plan.box,plan.destination,before)
                 }
                 release(before);release(after)
                 val key=if(ok) "verified" else "failed"

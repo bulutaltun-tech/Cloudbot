@@ -478,7 +478,7 @@ class CloudAccessService : AccessibilityService() {
                     if (valid) {
                         val objects = mergeScene(a.objects+b.objects+y)
                         callback(SceneResult(objects,elapsed,if (a.failure == null) templates.size else 0,
-                            available,a.failure,b.failure,frozen?.copy(objects=objects)))
+                            available,a.failure,b.failure,frozen?.copy(objects=objects,numbers=b.candidates)))
                     } else {
                         frozen?.release()
                         callback(failed(VisionFailure.STALE,elapsed))

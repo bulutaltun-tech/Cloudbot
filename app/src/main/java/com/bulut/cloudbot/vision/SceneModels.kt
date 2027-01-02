@@ -16,13 +16,14 @@ data class SceneObject(
     val kind: ObjectKind, val id: String?, val label: String,
     val bounds: Region, val screenX: Float, val screenY: Float,
     val confidence: Double, val evidence: ObjectEvidence, val scale: Double? = null,
-    val referenceId: String? = null, val fieldState: FieldState? = null
+    val referenceId: String? = null, val fieldState: FieldState? = null,
+    val detectorClass: String? = null, val detectorClassId: Int? = null
 )
 
 data class SceneLabel(val kind: ObjectKind,val id: String,val name: String)
 
 internal fun normalizeSceneLabel(text: String): String =
-    Normalizer.normalize(text.trim().replace('_',' '),Normalizer.Form.NFKC)
+    Normalizer.normalize(text.trim().replace('_',' ').replace('-',' '),Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT).replace('ı','i').replace("i\u0307","i")
         .replace(Regex("\\s+")," ")
 
@@ -90,7 +91,7 @@ internal fun mergeScene(objects: List<SceneObject>): List<SceneObject> {
     valid.filterNot { it in conflicts }.sortedWith(compareByDescending<SceneObject> { it.confidence }
         .thenBy { it.bounds.y }.thenBy { it.bounds.x }).forEach { obj ->
         if (kept.none { it.evidence==obj.evidence && it.id==obj.id &&
-            it.kind==obj.kind && sameObject(it.bounds,obj.bounds) }) kept.add(obj)
+            it.kind==obj.kind && it.detectorClass==obj.detectorClass && sameObject(it.bounds,obj.bounds) }) kept.add(obj)
     }
     return kept.take(384)
 }
