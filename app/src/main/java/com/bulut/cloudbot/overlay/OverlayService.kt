@@ -119,12 +119,16 @@ class OverlayService : Service() {
     }
     private fun startTeaching() {
         if(closing || teachingSaving || taskRunner.running || controls.state!=AutomationControls.State.IDLE || testingCapture || testingVision) return
-        val selected=(application as CloudBotApplication).tasks.selected()
-        if(selected.size!=1) {
-            taskStatus="Öğretmek için Görev yönetiminde yalnızca bir görev seç."
-            safelyShow(true);return
-        }
-        teachingTask=selected.single()
+        try {
+            detach();expanded=true
+            val bounds=usableBounds()
+            val lp=layout(true).apply { width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top }
+            attachWindow(ui.teachingChoice({ task -> beginTeaching(task) },{ safelyShow(true) }),lp)
+        } catch(e:Exception) { fail(ErrorCode.OVERLAY_FAILED,e) }
+    }
+    private fun beginTeaching(task:com.bulut.cloudbot.automation.FarmTask) {
+        if(closing || taskRunner.running || controls.state!=AutomationControls.State.IDLE || teachingBusy || teachingSaving)return
+        teachingTask=task
         if(!CloudAccessService.startObservation()) {
             taskStatus="Öğretme için Hay Day ön planda ve erişilebilirlik bağlı olmalı."
             safelyShow(true);return
@@ -251,7 +255,6 @@ class OverlayService : Service() {
         } catch(e:Exception) { cancelTeaching();fail(ErrorCode.OVERLAY_FAILED,e) }
     }
 
-    private var reviewVisible=false
     private var restoreOnTaskStop=false
     private var runnerRefresh:Runnable?=null
     private fun cancelRunnerRefresh() {
@@ -261,22 +264,23 @@ class OverlayService : Service() {
     private val taskRunner: com.bulut.cloudbot.automation.AutomationRunner by lazy {
         com.bulut.cloudbot.automation.AutomationRunner(application as CloudBotApplication, { x,y ->
             val view = attached
-            if (closing || reviewVisible || view == null || !view.isAttachedToWindow || !view.isShown) false
+            if (closing || view == null || !view.isAttachedToWindow || !view.isShown) false
             else {
                 val location = IntArray(2)
                 view.getLocationOnScreen(location)
                 x < location[0] || x >= location[0] + view.width ||
                     y < location[1] || y >= location[1] + view.height
             }
-        }, { request, done -> showLearning(request,done) }, { dismissLearning() }) { status ->
+        }) { status ->
             taskStatus = status
             cancelRunnerRefresh()
             if (!closing) {
                 val refresh=Runnable {
                     runnerRefresh=null
-                    if (!closing && !reviewVisible) {
+                    if (!closing) {
                         if (restoreOnTaskStop && !taskRunner.running) {
                             restoreOnTaskStop=false
+                            if(controls.state!=AutomationControls.State.IDLE)controls.stop()
                             safelyShow(true)
                         } else if (expanded && attached != null) safelyShow(true)
                         else attached?.contentDescription="CloudBot • $taskStatus • Kontrol panelini aç"
@@ -286,15 +290,6 @@ class OverlayService : Service() {
                 main.post(refresh)
             }
         }
-    }
-
-    private fun toggleTask() {
-        if (taskRunner.running) { taskRunner.stop(); return }
-        if (controls.state != AutomationControls.State.RUNNING || testingCapture || testingVision) return
-        if ((application as CloudBotApplication).tasks.selected().isEmpty()) { openPage("tasks");return }
-        restoreOnTaskStop=true
-        safelyShow(false)
-        if (!closing) taskRunner.start()
     }
 
     @Suppress("DEPRECATION")
@@ -405,21 +400,19 @@ class OverlayService : Service() {
                 else -> "Örnek hazırlanıyor."
             },!teachingBusy,guard { teachingCapture() },guard { safelyShow(false) },guard { cancelTeaching();safelyShow(true) })
         else if (panel) ui.wheatPanel(status,
-            if (controls.state == AutomationControls.State.PAUSED) "Devam et" else "Başlat",
-            controls.canStart && CloudAccessService.connected,controls.canPause,controls.canStop,
+            "Başlat",
+            controls.canStart && CloudAccessService.connected && !testingCapture && !testingVision,controls.canStop,
             guard { performControl(true) { controls.startOrResume() } },
-            guard { performControl { controls.pause() } },
             guard { performControl { controls.stop() } },
             guard { safelyShow(false) }, guard { openPage("settings") }, guard { openPage("errors") }, guard { closePanel() },
-            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
+            controls.state == AutomationControls.State.IDLE && CloudAccessService.connected && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
             captureStatus, guard { testCapture() },
-            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
+            controls.state == AutomationControls.State.IDLE && CloudAccessService.connected && CloudAccessService.captureSupported && !testingCapture && !testingVision && !taskRunner.running,
             visionStatus, guard { testVision() }, recognitionStatus, guard { testReference() },
             ocrStatus, guard { testOcr() },
             sceneStatus, guard { testScene() },
             debugEnabled, guard { debugEnabled = !debugEnabled; safelyShow(true) },
-            controls.state == AutomationControls.State.RUNNING && CloudAccessService.captureSupported && !testingCapture && !testingVision,
-            taskRunner.running,taskStatus,guard { toggleTask() },guard { openPage("tasks") },
+            taskStatus,
             controls.state==AutomationControls.State.IDLE && CloudAccessService.connected && !testingCapture && !testingVision && !teachingSaving,guard { startTeaching() })
         else ui.floatingWheat(guard { safelyShow(true) }).also { installDrag(it) }
         val lp = layout(panel)
@@ -522,13 +515,23 @@ class OverlayService : Service() {
         preferences.edit().putFloat("anchor_x",anchorX).putFloat("anchor_y",anchorY).apply()
     }
 
+    private fun diagnosticTarget():String? {
+        if(closing || taskRunner.running || teaching || testingCapture || testingVision || controls.state!=AutomationControls.State.IDLE)return null
+        val game=com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE
+        if(CloudAccessService.activePackage()!=game || !CloudAccessService.startObservation()) {
+            taskStatus="Tanılama için Hay Day ön planda olmalı.";safelyShow(true);return null
+        }
+        return CloudAccessService.targetPackage?.takeIf { it==game } ?: run { CloudAccessService.stopSession();null }
+    }
+    private fun endDiagnostic() {
+        if(!teaching && !taskRunner.running && controls.state==AutomationControls.State.IDLE)CloudAccessService.stopSession()
+    }
     private fun testCapture() {
-        val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
+        val pkg = diagnosticTarget() ?: return
         testingCapture = true
         captureStatus = "Ekran yakalanıyor…"
         safelyShow(true)
-        if (closing) { testingCapture = false; return }
+        if (closing) { testingCapture = false;endDiagnostic(); return }
         CloudAccessService.capture(pkg) { frame, reason ->
             testingCapture = false
             captureStatus = if (frame != null) {
@@ -541,17 +544,16 @@ class OverlayService : Service() {
                 CaptureFailure.UNSAFE_WINDOW -> "Hedef pencere doğrulanamadı"
                 else -> "Yakalama başarısız: " + reason?.name
             }
-            if (!closing && expanded && attached != null) safelyShow(true)
+            endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
         }
     }
 
     private fun testVision() {
-        val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
+        val pkg = diagnosticTarget() ?: return
         testingVision = true
         visionStatus = "OpenCV örnek testi…"
         safelyShow(true)
-        if (closing) { testingVision = false; return }
+        if (closing) { testingVision = false;endDiagnostic(); return }
         CloudAccessService.probeVision(pkg) { result ->
             testingVision = false
             val match = result.match
@@ -562,39 +564,38 @@ class OverlayService : Service() {
                 else -> "Örnek eşleşti • " + (match.shapeScore*100).roundToInt() + "% şekil / " +
                     (match.hsvScore*100).roundToInt() + "% renk • " + result.elapsedMs + " ms"
             }
-            if (!closing && expanded && attached != null) safelyShow(true)
+            endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
         }
     }
 
     private fun testReference() {
-        val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || testingVision || controls.state != AutomationControls.State.RUNNING) return
+        val pkg = diagnosticTarget() ?: return
         val app = application as CloudBotApplication
         val ref = app.selectedVisualReference()
         if (ref == null) {
             recognitionStatus = "Ayarlardan bir görsel referans seç."
-            safelyShow(true)
+            endDiagnostic();safelyShow(true)
             return
         }
         testingVision = true
         val token = ++recognitionGeneration
         recognitionStatus = "Görsel karşılaştırılıyor…"
         safelyShow(true)
-        if (closing) { testingVision = false; return }
+        if (closing) { testingVision = false;endDiagnostic(); return }
         app.visualReferences.worker.execute {
             val bitmap = try { app.visualReferences.load(ref) }
             catch (e: Exception) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
             catch (e: OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e); null }
             main.post {
-                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.RUNNING ||
+                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.IDLE ||
                     CloudAccessService.targetPackage != pkg || app.visualReferences.selectedId() != ref.id) {
                     bitmap?.recycle()
                     testingVision = false
-                    if (!closing && expanded && attached != null) safelyShow(true)
+                    endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
                 } else if (bitmap == null) {
                     testingVision = false
                     recognitionStatus = "Referans okunamadı • Hata günlüğüne bak."
-                    if (expanded && attached != null) safelyShow(true)
+                    endDiagnostic();if (expanded && attached != null) safelyShow(true)
                 } else {
                     CloudAccessService.analyzeReference(pkg,bitmap,app.visualReferences.calibration(ref)) { result ->
                         bitmap.recycle()
@@ -610,7 +611,7 @@ class OverlayService : Service() {
                                 RecognitionStatus.UNAVAILABLE -> "Karşılaştırma yapılamadı: " + result.failure?.name
                             }
                         }
-                        if (!closing && expanded && attached != null) safelyShow(true)
+                        endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
                     }
                 }
             }
@@ -618,19 +619,17 @@ class OverlayService : Service() {
     }
 
     private fun testOcr() {
-        val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || testingVision || taskRunner.running ||
-            controls.state != AutomationControls.State.RUNNING) return
+        val pkg = diagnosticTarget() ?: return
         if (pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) {
             ocrStatus = "OCR için Hay Day oturumu seç."
-            safelyShow(true)
+            endDiagnostic();safelyShow(true)
             return
         }
         testingVision = true
         val token = ++recognitionGeneration
         ocrStatus = "3 ayrı karede yerel OCR doğrulanıyor…"
         safelyShow(true)
-        if (closing) { testingVision = false; return }
+        if (closing) { testingVision = false;endDiagnostic(); return }
         CloudAccessService.analyzeOcr(pkg,debugEnabled) { result ->
             testingVision = false
             if (!closing && token == recognitionGeneration && CloudAccessService.targetPackage == pkg) {
@@ -660,21 +659,19 @@ class OverlayService : Service() {
                     }
                 }
                 if (result.debug != null && expanded && attached != null) {
-                    showDebug(result.debug); return@analyzeOcr
+                    endDiagnostic();showDebug(result.debug); return@analyzeOcr
                 }
             }
             result.debug?.release()
-            if (!closing && expanded && attached != null) safelyShow(true)
+            endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
         }
     }
 
     private fun testScene() {
-        val pkg = CloudAccessService.targetPackage ?: return
-        if (testingCapture || testingVision || taskRunner.running ||
-            controls.state != AutomationControls.State.RUNNING) return
+        val pkg = diagnosticTarget() ?: return
         if (pkg != com.bulut.cloudbot.automation.AutomationRunner.GAME_PACKAGE) {
             sceneStatus = "Nesne taraması için Hay Day oturumu seç."
-            safelyShow(true); return
+            endDiagnostic();safelyShow(true); return
         }
         val app = application as CloudBotApplication
         val token = ++recognitionGeneration
@@ -682,7 +679,7 @@ class OverlayService : Service() {
         testingVision = true
         sceneStatus = "Yerel nesne taraması hazırlanıyor…"
         safelyShow(true)
-        if (closing) { testingVision = false; return }
+        if (closing) { testingVision = false;endDiagnostic(); return }
         app.visualReferences.worker.execute {
             val templates = mutableListOf<com.bulut.cloudbot.vision.SceneTemplate>()
             var index: com.bulut.cloudbot.vision.SceneCatalog.Index? = null
@@ -698,12 +695,12 @@ class OverlayService : Service() {
             catch (e: OutOfMemoryError) { errors.record(ErrorCode.REFERENCE_FAILED,e) }
             main.post {
                 val ready = index
-                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.RUNNING ||
+                if (closing || token != recognitionGeneration || controls.state != AutomationControls.State.IDLE ||
                     CloudAccessService.targetPackage != pkg || ready == null) {
                     templates.forEach { it.bitmap.recycle() }
                     testingVision = false
                     if (token == recognitionGeneration && !closing) sceneStatus = "Nesne taraması hazırlanamadı."
-                    if (!closing && expanded && attached != null) safelyShow(true)
+                    endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
                 } else {
                     CloudAccessService.analyzeScene(pkg,templates,ready.references.size,ready.lexicon,debugEnabled) { result ->
                         templates.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
@@ -746,42 +743,15 @@ class OverlayService : Service() {
                                 append("\nGözlem amaçlı; dokunma yapılmaz.")
                             }
                             if (result.debug != null && expanded && attached != null) {
-                                showDebug(result.debug); return@analyzeScene
+                                endDiagnostic();showDebug(result.debug); return@analyzeScene
                             }
                         }
                         result.debug?.release()
-                        if (!closing && expanded && attached != null) safelyShow(true)
+                        endDiagnostic();if (!closing && expanded && attached != null) safelyShow(true)
                     }
                 }
             }
         }
-    }
-
-    private fun showLearning(request: com.bulut.cloudbot.vision.LearningReview,
-                             done: (com.bulut.cloudbot.vision.LearningDecision?)->Unit):Boolean {
-        if(closing || !taskRunner.running || reviewVisible) return false
-        return try {
-            detach()
-            expanded=false
-            reviewVisible=true
-            val bounds=usableBounds()
-            val lp=layout(true).apply {
-                width=bounds.width();height=bounds.height();x=bounds.left;y=bounds.top
-            }
-            val view=ui.learningPreview(request,done)
-            attachWindow(view,lp)
-            true
-        } catch(e:Exception) {
-            reviewVisible=false
-            errors.record(ErrorCode.OVERLAY_FAILED,e)
-            if(!closing) safelyShow(false)
-            false
-        }
-    }
-    private fun dismissLearning() {
-        if(!reviewVisible) return
-        reviewVisible=false
-        if(!closing) safelyShow(false) else detach()
     }
 
     private fun showDebug(snapshot: DebugSnapshot) {
@@ -804,9 +774,6 @@ class OverlayService : Service() {
     }
 
     private fun performControl(startAgent: Boolean = false, action: () -> Boolean) {
-        if(startAgent && (application as CloudBotApplication).tasks.selected().isEmpty()) {
-            openPage("tasks");return
-        }
         restoreOnTaskStop=false
         taskRunner.stop()
         recognitionGeneration++
@@ -826,7 +793,7 @@ class OverlayService : Service() {
         if (startAgent && !controlError && controls.state == AutomationControls.State.RUNNING) {
             restoreOnTaskStop=true
             safelyShow(false)
-            if (!closing) taskRunner.start()
+            if (!closing) { taskRunner.start();if(!taskRunner.running) { controls.stop();restoreOnTaskStop=false;safelyShow(true) } }
         } else safelyShow(true)
     }
 
@@ -863,7 +830,7 @@ class OverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         cancelTeaching()
-        if (reviewVisible) taskRunner.stop("Ekran yönü değişti; görsel onay iptal edildi.")
+        if (taskRunner.running) taskRunner.stop("Ekran yönü değişti; otomasyon güvenlik nedeniyle durdu.")
         if (attached != null) safelyShow(expanded)
     }
 

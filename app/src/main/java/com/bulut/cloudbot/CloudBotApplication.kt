@@ -45,8 +45,6 @@ class CloudBotApplication : Application() {
     internal val taskBehavior by lazy { com.bulut.cloudbot.automation.TaskBehaviorMemory(this) }
     internal val harvestMemory by lazy { com.bulut.cloudbot.automation.HarvestMemory(this) }
 
-    val tasks by lazy { com.bulut.cloudbot.automation.TaskStore(this) }
-
     val inventory by lazy { com.bulut.cloudbot.knowledge.InventoryStore(this) }
 
     fun knownReference(moduleId: String, topic: String): VisualReference? {
@@ -74,6 +72,8 @@ class CloudBotApplication : Application() {
         super.onCreate()
         errors = ErrorJournal(this)
         LegacyModelCleanup.run(this)
+        // Retire only the old selected-task queue; taught behaviors and inventory are separate.
+        getSharedPreferences("farm_task_queue_v1",MODE_PRIVATE).edit().clear().apply()
         if(android.os.Build.VERSION.SDK_INT>=30) Thread({
             runCatching {
                 val manager=getSystemService(android.app.ActivityManager::class.java) ?: return@runCatching

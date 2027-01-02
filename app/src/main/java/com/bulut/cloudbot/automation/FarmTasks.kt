@@ -1,9 +1,8 @@
 package com.bulut.cloudbot.automation
 
-import android.content.Context
 import java.util.Locale
 
-/** A user-selected task is narrower than a broad goal category. */
+/** Stable action categories for plans and existing taught behavior records; not a scheduled task list. */
 enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val cues:List<String> = emptyList()) {
     HARVEST("Tarım","Olgun ekinleri hasat et",FarmGoal.HARVEST),
     PLANT("Tarım","Boş tarlaları ek",FarmGoal.PLANT,listOf("field","seed","crop")),
@@ -31,7 +30,8 @@ enum class FarmTask(val group:String,val title:String,val goal:FarmGoal,val cues
     DERBY("Etkinlikler","Derbi görevlerini yap",FarmGoal.EVENT,listOf("derby")),
     EVENT("Etkinlikler","Etkinlik görevlerini yap",FarmGoal.EVENT,listOf("event")),
     FREE_REWARD("Etkinlikler","Ücretsiz ödülleri topla",FarmGoal.EVENT,listOf("free reward","free gift")),
-    STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,listOf("barn","silo","stock"));
+    STOCK_AUDIT("Stok","Depo ve silo ekranını kontrol et",FarmGoal.STOCK,listOf("barn","silo","stock")),
+    RESTOCK("Stok","Altınla gerekli malzeme al",FarmGoal.BUY,listOf("coin restock"));
 }
 
 internal object TaskPolicy {
@@ -42,11 +42,12 @@ internal object TaskPolicy {
     fun permits(task:FarmTask,plan:AgentPlan,kind:String?,pickerVerified:Boolean):Boolean {
         if(plan.goal==FarmGoal.WAIT) return true
         if(plan.goal!=task.goal) return false
+        if(task==FarmTask.RESTOCK) return plan.purchase!=null && plan.targetLimits() && kind!=null && kind!="machine"
         if(task==FarmTask.HARVEST) return kind=="crop" &&
             if(pickerVerified) plan.gesture=="DRAG" else plan.gesture=="TAP"
         val text=(plan.evidence+" "+plan.destinationEvidence+" "+plan.expected).lowercase(Locale.ROOT)
         if(task.cues.none { contains(text,it) }) return false
-        // Never let adjacent checkbox choices silently substitute for the active task.
+        // Preserve the scope of an individual observed action.
         val forbidden=when(task) {
             FarmTask.TRUCK -> listOf("boat","ship","crate")
             FarmTask.BOAT_CRATE -> listOf("truck","send boat","send ship","depart")
@@ -64,53 +65,11 @@ internal object TaskPolicy {
     }
 }
 
-enum class TaskStage { READY, PLAN, REVIEW, CONFIRM, ACTION_PENDING, PICKER_VERIFIED, FOLLOWUP, VERIFIED, WAIT, REJECTED, INTERRUPTED }
+internal enum class ActionStage { PLAN, REVIEW, CONFIRM, ACTION_PENDING, PICKER_VERIFIED, FOLLOWUP, VERIFIED, WAIT, REJECTED, INTERRUPTED }
 
-data class TaskProgress(val stage:TaskStage,val nextAt:Long)
-
-/** No persisted gestures or coordinates. A restart requires a fresh user-started session. */
-class TaskStore(context:Context) {
-    private val prefs=context.getSharedPreferences("farm_task_queue_v1",Context.MODE_PRIVATE)
-    fun selected():Set<FarmTask> = FarmTask.entries.filter { it.name in prefs.getStringSet("selected",emptySet()).orEmpty() }.toSet()
-    fun saveSelection(tasks:Set<FarmTask>) {
-        prefs.edit().putStringSet("selected",tasks.map { it.name }.toSet()).apply()
-    }
-    fun progress(task:FarmTask):TaskProgress {
-        val stage=runCatching { TaskStage.valueOf(prefs.getString("stage_"+task.name,"READY") ?: "READY") }.getOrDefault(TaskStage.READY)
-        return TaskProgress(stage,prefs.getLong("next_"+task.name,0))
-    }
-    fun record(task:FarmTask,stage:TaskStage,nextAt:Long=0) {
-        prefs.edit().putString("stage_"+task.name,stage.name).putLong("next_"+task.name,nextAt).apply()
-    }
-    fun next(now:Long):FarmTask? {
-        val chosen=selected()
-        val order=FarmTask.entries
-        val cursor=prefs.getInt("cursor",0).coerceIn(0,order.lastIndex)
-        val next=(order.indices).asSequence().map { order[(cursor+it)%order.size] }.firstOrNull {
-            it in chosen && TaskTiming.ready(now,progress(it).nextAt)
-        } ?: return null
-        prefs.edit().putInt("cursor",(next.ordinal+1)%order.size).apply()
-        return next
-    }
-    fun resetInterrupted() {
-        val editor=prefs.edit()
-        FarmTask.entries.forEach { task ->
-            if(progress(task).stage in setOf(TaskStage.PLAN,TaskStage.REVIEW,TaskStage.CONFIRM,TaskStage.ACTION_PENDING,TaskStage.PICKER_VERIFIED,TaskStage.FOLLOWUP))
-                editor.putString("stage_"+task.name,TaskStage.INTERRUPTED.name).putLong("next_"+task.name,0)
-        }
-        editor.apply()
-    }
-}
-
-internal object TaskTiming {
-    const val WAIT_MS=45_000L
-    const val REJECT_MS=20_000L
+internal object ActionTiming {
+    const val CONFIRM_RETRY_MS=12_000L
+    const val LONG_RETRY_MS=120_000L
     const val SUCCESS_MS=8_000L
     const val HARVEST_SUCCESS_MS=1_500L
-    const val SAME_SCENE_MS=60_000L
-    fun ready(now:Long,nextAt:Long):Boolean = nextAt<=now || nextAt-now>120_000L
-    fun suppressSameScene(now:Long,previousAt:Long,difference:Double):Boolean =
-        now>=previousAt && now-previousAt<SAME_SCENE_MS && difference<=2.0
 }
-
-

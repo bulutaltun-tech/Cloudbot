@@ -29,7 +29,7 @@ internal class TaskBehaviorMemory(context:Context) {
         val plan=AgentPlan(task.goal,j.getString("gesture"),box(j.getJSONArray("box")),
             j.optJSONArray("destination")?.let{box(it)},j.getString("item"),j.getString("evidence"),
             j.getString("expected"),j.optString("destinationEvidence"))
-        require(plan.targetLimits() && plan.gesture in setOf("TAP","DRAG") && task!=FarmTask.HARVEST)
+        require(plan.targetLimits() && plan.gesture in setOf("TAP","DRAG") && task !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK))
         return Sample(task,plan,j.getInt("w"),j.getInt("h"),read(j.getJSONArray("before"),576),read(j.getJSONArray("after"),576),
             read(j.getJSONArray("source"),144),read(j.getJSONArray("sourceAfter"),144),
             j.optJSONArray("dest")?.let{read(it,144)},j.optJSONArray("destAfter")?.let{read(it,144)},j.optInt("ok"),j.optInt("fail"))
@@ -45,11 +45,11 @@ internal class TaskBehaviorMemory(context:Context) {
         cached=bounded
     }
     private fun diff(a:IntArray,b:IntArray)=AgentFingerprint.difference(a,b)
-    private fun matches(s:Sample,f:DebugSnapshot):Boolean {
+    private fun matches(s:Sample,f:DebugSnapshot,screen:IntArray=AgentFingerprint.screen(f.bitmap)):Boolean {
         val g=f.geometry ?: return false
         val b=s.plan.box ?: return false
         if(s.failures>0 || g.width!=s.width || g.height!=s.height || s.plan.spec(g)==null ||
-            diff(s.before,AgentFingerprint.screen(f.bitmap))>3.0 || diff(s.source,AgentFingerprint.local(f.bitmap,b))>4.0) return false
+            diff(s.before,screen)>3.0 || diff(s.source,AgentFingerprint.local(f.bitmap,b))>4.0) return false
         val d=s.plan.destination
         val regions=listOfNotNull(b,d).mapNotNull { com.bulut.cloudbot.vision.learningRegion(it,f.sourceWidth,f.sourceHeight) }
         if(f.objects.any { o -> o.id?.startsWith(com.bulut.cloudbot.vision.NEGATIVE_PREFIX)==true &&
@@ -62,10 +62,17 @@ internal class TaskBehaviorMemory(context:Context) {
         val best=candidates.firstOrNull()?.plan ?: return null
         return best.takeIf { candidates.all { c -> c.plan.agrees(best) } }
     }
+    @Synchronized fun opportunities(frame:DebugSnapshot):Map<FarmTask,AgentPlan> {
+        val screen=AgentFingerprint.screen(frame.bitmap)
+        return load().filter { matches(it,frame,screen) }.groupBy { it.task }.mapNotNull { (task,samples) ->
+            val best=samples.maxByOrNull { it.successes }?.plan ?: return@mapNotNull null
+            if(samples.all { it.plan.agrees(best) }) task to best else null
+        }.toMap()
+    }
     @Synchronized fun save(task:FarmTask,plan:AgentPlan,before:DebugSnapshot,after:DebugSnapshot):Boolean {
         val g=before.geometry ?: return false
         val b=plan.box ?: return false
-        if(task==FarmTask.HARVEST || g!=after.geometry || plan.gesture !in setOf("TAP","DRAG") ||
+        if(task in setOf(FarmTask.HARVEST,FarmTask.RESTOCK) || g!=after.geometry || plan.gesture !in setOf("TAP","DRAG") ||
             plan.spec(g)==null || !TaskPolicy.permits(task,plan,null,false))return false
         val d=plan.destination
         if(plan.gesture=="DRAG" && (d==null || kotlin.math.abs(b.x-d.x)+kotlin.math.abs(b.y-d.y)<35))return false

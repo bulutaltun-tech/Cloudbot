@@ -29,10 +29,11 @@ class BuiltInReflexTest {
         assertEquals(AgentRoute.BUILTIN,ReflexPlanner.choose(WorldState(FarmTask.PLANT,1,intArrayOf(0),2,false,false,0,builtin=true)))
         assertNull(BuiltInReflex.open(FarmTask.PLANT,opening,w,h,crops,plan.copy(box=AgentBox(100,100,200,200))))
     }
-    @Test fun seedRequiresSelectedTileDistinctIconAndReserve() {
+    @Test fun seedRequiresSelectedTileDistinctIconAndPositiveStock() {
         val tap=open()
         assertNull(BuiltInReflex.followup(tap,picker,w,h,emptyMap(),crops){20.0})
-        assertNull(BuiltInReflex.followup(tap,picker,w,h,mapOf("wheat" to 1),crops){20.0})
+        assertNotNull(BuiltInReflex.followup(tap,picker,w,h,mapOf("wheat" to 1),crops){20.0})
+        assertNull(BuiltInReflex.followup(tap,picker,w,h,mapOf("wheat" to 0),crops){20.0})
         assertNull(BuiltInReflex.followup(tap,picker,w,h,mapOf("wheat" to 5),crops){1.0})
         assertNull(BuiltInReflex.followup(tap,picker.drop(1),w,h,mapOf("wheat" to 5),crops){20.0})
         val drag=BuiltInReflex.followup(tap,picker,w,h,mapOf("wheat" to 5),crops){20.0}!!

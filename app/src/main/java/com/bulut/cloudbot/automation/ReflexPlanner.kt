@@ -78,7 +78,7 @@ internal object ReflexPlanner {
     fun choose(world:WorldState):AgentRoute {
         val facts=mutableSetOf(AgentFact.OBSERVED)
         if(world.builtin) facts.add(AgentFact.BUILTIN)
-        if(world.task!=FarmTask.HARVEST && world.learned) facts.add(AgentFact.LEARNED)
+        if(world.task !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK) && world.learned) facts.add(AgentFact.LEARNED)
         if(world.task==FarmTask.HARVEST && world.ripe) facts.add(AgentFact.RIPE)
         return GoalPlanner.solve(facts,setOf(AgentFact.DONE),actions)?.actions?.firstOrNull()?.route ?: AgentRoute.WAIT
     }

@@ -38,6 +38,7 @@ class InventoryStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         val values=ContentValues().apply { put("item_id",o.itemId);put("amount",o.amount);put("observed_at",o.observedAt) }
         check(writableDatabase.insertWithOnConflict("visual_observation",null,values,SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
     }
+    internal fun invalidateAllVisual() { writableDatabase.delete("visual_observation",null,null) }
     internal fun invalidateVisual(id:String) { writableDatabase.delete("visual_observation","item_id=?",arrayOf(id)) }
     fun forget(id: String) {
         val db=writableDatabase
@@ -47,6 +48,13 @@ class InventoryStore(context: Context) : SQLiteOpenHelper(context.applicationCon
             db.delete("visual_observation","item_id=?",arrayOf(id))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+    internal fun freshVisual(now:Long):Map<String,Int> {
+        val result=linkedMapOf<String,Int>()
+        readableDatabase.rawQuery("SELECT item_id,amount,observed_at FROM visual_observation",null).use { c ->
+            while(c.moveToNext()) if(now-c.getLong(2) in 0..InventoryAssessment.MAX_AGE_MS) result[c.getString(0)]=c.getInt(1)
+        }
+        return result
     }
     fun snapshot(): Map<String,InventoryObservation> {
         val result = linkedMapOf<String,InventoryObservation>()

@@ -17,9 +17,12 @@ internal object BuiltInReflex {
     private fun tile(b:AgentBox)=b.x2-b.x1<=180 && b.y2-b.y1<=220
     private fun negative(objects:List<SceneObject>,r:Region)=objects.any { it.id?.startsWith(NEGATIVE_PREFIX)==true && sameObject(it.bounds,r) }
     private fun control(objects:List<SceneObject>,name:String)=objects.filter { rf(it) && it.detectorClass==name }
-    fun open(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null):AgentPlan? {
-        if(task !in setOf(FarmTask.PLANT,FarmTask.HARVEST))return null
-        if(objects.any { rf(it) && it.detectorClass in setOf("field-tool-seed","field-tool-foice","harvest-tool","close-button") })return null
+    fun open(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null):AgentPlan? =
+        openAll(task,objects,w,h,crops,previous).firstOrNull()
+    fun openAll(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null):List<AgentPlan> {
+        if(task !in setOf(FarmTask.PLANT,FarmTask.HARVEST))return emptyList()
+        if(objects.any { rf(it) && it.detectorClass in setOf("field-tool-seed","field-tool-foice","harvest-tool","close-button") })return emptyList()
+        val plans=mutableListOf<AgentPlan>()
         val planting=task==FarmTask.PLANT
         val state=if(planting) FieldState.EMPTY else FieldState.RIPE
         val fields=objects.filter { rf(it) && it.fieldState==state && it.detectorClass in
@@ -31,9 +34,10 @@ internal object BuiltInReflex {
             val item=if(planting) "" else objects.filter { rf(it) && it.id in crops &&
                 it.detectorClass?.startsWith("crop-")==true && contains(it.bounds,o.bounds) }.mapNotNull { it.id }.distinct().singleOrNull() ?: continue
             val plan=AgentPlan(task.goal,"TAP",b,null,item,if(planting) "empty field" else "ripe crop","open field picker")
-            if(plan.targetLimits() && (previous==null || previous.agrees(plan)))return plan
+            if(plan.targetLimits() && (previous==null || previous.agrees(plan)))plans.add(plan)
+            if(plans.size>=32)break
         }
-        return null
+        return plans
     }
     /** Stock value is taken only from the visible picker, never an old manual count. */
     fun followup(tap:AgentPlan,objects:List<SceneObject>,w:Int,h:Int,stock:Map<String,Int>,
@@ -48,7 +52,7 @@ internal object BuiltInReflex {
         if(objects.any { rf(it) && it.detectorClass=="close-button" })return null
         val picker=pickers.single()
         val icons=if(planting) objects.filter { rf(it) && it.id in crops && it.detectorClass?.startsWith("crop-")==false &&
-            (stock[it.id] ?: 0)>1 && contains(picker.bounds,it.bounds) }
+            (stock[it.id] ?: 0)>0 && contains(picker.bounds,it.bounds) }
             else control(objects,"harvest-tool").filter { contains(picker.bounds,it.bounds) }
         for(icon in icons.sortedWith(compareByDescending<SceneObject> { if(planting) stock[it.id] ?: 0 else 0 }.thenBy {it.bounds.x})) {
             val source=box(icon.bounds,w,h) ?: continue

@@ -71,7 +71,7 @@ jobs:
       - name: Unit tests, lint and signed release APK
         env:
           CLOUDBOT_KEYSTORE_PASSWORD: ${{ secrets.CLOUDBOT_KEYSTORE_PASSWORD }}
-        run: gradle --no-daemon "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+        run: gradle --no-daemon --stacktrace "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
       - name: Verify embedded offline catalog and RF-DETR
         run: |
           python3 - <<'PY'

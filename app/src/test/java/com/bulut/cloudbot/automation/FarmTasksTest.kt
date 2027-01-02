@@ -6,8 +6,8 @@ import org.junit.Test
 class FarmTasksTest {
     private fun plan(goal:FarmGoal,evidence:String,gesture:String="TAP",item:String="") =
         AgentPlan(goal,gesture,null,null,item,evidence,"visible result")
-    @Test fun selectionRestrictsGoalAndSubtasks() {
-        assertEquals(27,FarmTask.entries.size)
+    @Test fun opportunityScopeRestrictsGoalAndSubtasks() {
+        assertEquals(28,FarmTask.entries.size)
         assertTrue(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck order"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.ORDER,"truck boat crate"),null,false))
         assertFalse(TaskPolicy.permits(FarmTask.TRUCK,plan(FarmGoal.SELL,"truck"),null,false))
@@ -24,12 +24,9 @@ class FarmTasksTest {
         assertTrue(TaskPolicy.permits(FarmTask.HARVEST,drag,"crop",true))
         assertFalse(TaskPolicy.permits(FarmTask.HARVEST,tap,"decor",false))
     }
-    @Test fun waitAndUnchangedScreenAreBounded() {
-        assertFalse(TaskTiming.ready(1000,1000+TaskTiming.WAIT_MS))
-        assertTrue(TaskTiming.ready(1000+TaskTiming.WAIT_MS,1000+TaskTiming.WAIT_MS))
-        assertTrue(TaskTiming.suppressSameScene(2000,1000,1.0))
-        assertFalse(TaskTiming.suppressSameScene(2000,1000,3.0))
-        assertFalse(TaskTiming.suppressSameScene(1000+TaskTiming.SAME_SCENE_MS,1000,0.0))
+    @Test fun taskTypesRetainLegacyMemoryNamesWithoutAQueue() {
+        assertEquals(FarmGoal.BUY,FarmTask.RESTOCK.goal)
+        assertEquals(FarmGoal.ORDER,FarmTask.valueOf("TRUCK").goal)
+        assertFalse(TaskPolicy.permits(FarmTask.RESTOCK,plan(FarmGoal.BUY,"coin restock",item="wheat"),"crop",false))
     }
 }
-

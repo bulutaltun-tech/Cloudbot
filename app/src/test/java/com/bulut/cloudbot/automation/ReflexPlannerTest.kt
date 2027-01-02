@@ -6,7 +6,7 @@ class ReflexPlannerTest {
     private fun world(task:FarmTask,learned:Boolean=false,ripe:Boolean=false)=
         WorldState(task,1000L,intArrayOf(0),5,learned,ripe,0)
     @Test fun allTaughtTasksUseNoModel() {
-        FarmTask.entries.filter { it!=FarmTask.HARVEST }.forEach {
+        FarmTask.entries.filter { it !in setOf(FarmTask.HARVEST,FarmTask.RESTOCK) }.forEach {
             assertEquals(it.name,AgentRoute.MEMORY,ReflexPlanner.choose(world(it,learned=true)))
         }
         assertEquals(AgentRoute.HARVEST,ReflexPlanner.choose(world(FarmTask.HARVEST,ripe=true)))
@@ -14,6 +14,7 @@ class ReflexPlannerTest {
     @Test fun unknownTasksAlwaysWait() {
         FarmTask.entries.forEach { assertEquals(it.name,AgentRoute.WAIT,ReflexPlanner.choose(world(it))) }
         assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.HARVEST,learned=true)))
+        assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.RESTOCK,learned=true)))
         assertEquals(AgentRoute.WAIT,ReflexPlanner.choose(world(FarmTask.PLANT,ripe=true)))
     }
     @Test fun plannerFindsLeastCostAlternativeAndRequiresPreconditions() {

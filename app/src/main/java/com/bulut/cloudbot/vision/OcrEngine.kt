@@ -85,11 +85,11 @@ object OcrEngine {
                             }.take(32).toList()
                         val labels = if (lexicon == null) emptyList() else task.result.textBlocks.asSequence()
                             .flatMap { it.lines.asSequence() }.mapNotNull { line ->
-                                val label = lexicon.resolve(line.text) ?: return@mapNotNull null
+                                val label = ActionText.resolve(line.text) ?: lexicon.resolve(line.text) ?: return@mapNotNull null
                                 val b = line.boundingBox ?: return@mapNotNull null
                                 sceneObject(label.kind,label.id,label.name,Region(b.left,b.top,b.width(),b.height()),
                                     geometry,.80,ObjectEvidence.CATALOG_LABEL)
-                            }.take(40).toList()
+                            }.sortedByDescending { if(it.id=="ui:blocked") 2 else if(it.id?.startsWith("ui:")==true) 1 else 0 }.take(40).toList()
                         val tokens = task.result.textBlocks.flatMap { it.lines }.flatMap { it.elements }.mapNotNull { element ->
                             val b=element.boundingBox ?: return@mapNotNull null
                             HudToken(element.text,Region(b.left,b.top,b.width(),b.height()))

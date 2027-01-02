@@ -5,7 +5,7 @@ import com.bulut.cloudbot.access.GestureSpec
 import kotlin.math.abs
 
 /** No arbitrary commands; Every action must be a bounded visual plan. */
-enum class FarmGoal { HARVEST, PLANT, PRODUCE, FEED, COLLECT, FISH, SELL, ORDER, TOWN, EVENT, STOCK, NAVIGATE, WAIT }
+enum class FarmGoal { HARVEST, PLANT, PRODUCE, FEED, COLLECT, FISH, SELL, ORDER, TOWN, EVENT, STOCK, NAVIGATE, WAIT, BUY }
 data class AgentBox(val x1:Int,val y1:Int,val x2:Int,val y2:Int) {
     val x get()=(x1+x2)/2.0
     val y get()=(y1+y2)/2.0
@@ -29,13 +29,17 @@ data class AgentBox(val x1:Int,val y1:Int,val x2:Int,val y2:Int) {
         if(!valid() || !physicalSize(g)) null else g.toScreen((x*g.imageWidth/1000.0-.5).toFloat(),(y*g.imageHeight/1000.0-.5).toFloat())
 }
 data class AgentPlan(val goal:FarmGoal,val gesture:String,val box:AgentBox?,val destination:AgentBox?,
-                     val item:String,val evidence:String,val expected:String,val destinationEvidence:String="") {
-    fun agrees(other:AgentPlan):Boolean = goal==other.goal && gesture==other.gesture && item==other.item &&
+                     val item:String,val evidence:String,val expected:String,val destinationEvidence:String="",val purchase:GoldQuote?=null) {
+    fun agrees(other:AgentPlan):Boolean = goal==other.goal && gesture==other.gesture && item==other.item && purchase==other.purchase &&
         box!=null && other.box!=null && box.agrees(other.box) &&
         (if(destination==null) other.destination==null else other.destination!=null && destination.agrees(other.destination))
     fun harvestTap()=goal==FarmGoal.HARVEST && gesture=="TAP"
     fun targetLimits():Boolean {
         if(Regex("(?i)\\b(buy|purchase|diamond|gem|premium|payment|real.money|spend|cash|delete)\\b").containsMatchIn(listOf(item,evidence,expected,destinationEvidence).joinToString(" "))) return false
+        if(goal==FarmGoal.BUY) {
+            if(purchase?.valid()!=true || item.isBlank() || gesture!="TAP" || destination!=null ||
+                evidence!="coin restock" || expected!="coin balance and stock verified")return false
+        } else if(purchase!=null)return false
         val b=box ?: return false
         fun singleTile(q:AgentBox)=q.x2-q.x1<=180 && q.y2-q.y1<=220
         return b.valid() && (when(gesture) {

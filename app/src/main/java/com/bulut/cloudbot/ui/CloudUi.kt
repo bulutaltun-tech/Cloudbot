@@ -71,12 +71,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         background = shape(palette.surface, CloudTokens.radiusButton, true)
         minHeight = dp(CloudSize.NORMAL.height); setPadding(dp(12),dp(8),dp(12),dp(8))
     }
-    fun check(label:String,checked:Boolean,changed:(Boolean)->Unit) = android.widget.CheckBox(ctx).apply {
-        text=label;isChecked=checked;setTextColor(palette.text)
-        buttonTintList=ColorStateList.valueOf(palette.primary)
-        minHeight=dp(48)
-        setOnCheckedChangeListener { _,value -> changed(value) }
-    }
+
     fun divider() = View(ctx).apply { setBackgroundColor(palette.border); layoutParams = LinearLayout.LayoutParams(-1,dp(1)) }
     fun add(parent: LinearLayout, child: View, gap: Int = CloudTokens.spacing) {
         parent.addView(child, LinearLayout.LayoutParams(-1,-2).apply { topMargin = if (parent.childCount == 0) 0 else dp(gap) })
@@ -105,8 +100,8 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         isFocusable = true
         setOnClickListener { action() }
     }
-    fun wheatPanel(status: String, startLabel: String, canStart: Boolean, canPause: Boolean,
-                   canStop: Boolean, start: () -> Unit, pause: () -> Unit, stop: () -> Unit,
+    fun wheatPanel(status: String, startLabel: String, canStart: Boolean,
+                   canStop: Boolean, start: () -> Unit, stop: () -> Unit,
                    collapse: () -> Unit, settings: () -> Unit, errors: () -> Unit,
                    close: () -> Unit, captureEnabled: Boolean, captureStatus: String?, capture: () -> Unit,
                    visionEnabled: Boolean, visionStatus: String?, vision: () -> Unit,
@@ -114,7 +109,7 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                    ocrStatus: String?, ocr: () -> Unit,
                    sceneStatus: String?, scene: () -> Unit,
                    debugEnabled: Boolean, debugToggle: () -> Unit,
-                   taskEnabled: Boolean, taskRunning: Boolean, taskStatus: String?, task: () -> Unit, manageTasks: () -> Unit, teachEnabled:Boolean=false, teach:()->Unit={}): View {
+                   taskStatus: String?, teachEnabled:Boolean=false, teach:()->Unit={}): View {
         val panel = card()
         val header = row()
         header.addView(icon(R.drawable.ic_wheat, palette.primary))
@@ -131,14 +126,9 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                 alpha = if (enabled) 1f else .45f
             }
         add(panel,control(startLabel,CloudKind.PRIMARY,canStart,start),CloudTokens.smallSpacing)
-        val controls = row()
-        controls.addView(control("Duraklat",CloudKind.SECONDARY,canPause,pause),
-            LinearLayout.LayoutParams(0,-2,1f))
-        controls.addView(control("Durdur",CloudKind.DANGER,canStop,stop),
-            LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(8) })
-        add(panel,controls,CloudTokens.smallSpacing)
-        add(panel,button("Görev yönetimi",CloudKind.SECONDARY,CloudSize.SMALL,manageTasks),CloudTokens.smallSpacing)
-        add(panel,control("Öğretme modu (seçili görev)",CloudKind.SECONDARY,teachEnabled,teach),CloudTokens.smallSpacing)
+        add(panel,control("Durdur",CloudKind.DANGER,canStop,stop),CloudTokens.smallSpacing)
+        if(taskStatus!=null)add(panel,text(taskStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
+        add(panel,control("Öğretme modu",CloudKind.SECONDARY,teachEnabled,teach),CloudTokens.smallSpacing)
         add(panel,control("Ekranı test et",CloudKind.SECONDARY,captureEnabled,capture),CloudTokens.smallSpacing)
         if (captureStatus != null) add(panel,text(captureStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("OpenCV testi",CloudKind.SECONDARY,visionEnabled,vision),CloudTokens.smallSpacing)
@@ -151,13 +141,21 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
         if (ocrStatus != null) add(panel,text(ocrStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,control("Nesneleri tara",CloudKind.SECONDARY,visionEnabled,scene),CloudTokens.smallSpacing)
         if (sceneStatus != null) add(panel,text(sceneStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
-        add(panel,control(if (taskRunning) "Görevi durdur" else "Görev motorunu başlat",CloudKind.SECONDARY,taskEnabled || taskRunning,task),CloudTokens.smallSpacing)
-        if (taskStatus != null) add(panel,text(taskStatus,CloudTextStyle.CAPTION),CloudTokens.smallSpacing)
         add(panel,divider(),CloudTokens.smallSpacing)
         add(panel,setting("Ayarlar","",R.drawable.ic_settings,settings),0)
         add(panel,setting("Hata günlüğü","",R.drawable.ic_info,errors),0)
         add(panel,button("Paneli kapat",CloudKind.SECONDARY,CloudSize.SMALL,close),0)
         return ScrollView(ctx).apply { addView(panel); isFillViewport = true }
+    }
+    /** A demonstration label only; never persisted or used to select autonomous actions. */
+    fun teachingChoice(choose:(com.bulut.cloudbot.automation.FarmTask)->Unit,cancel:()->Unit):View {
+        val panel=card()
+        add(panel,text("Öğretilecek davranış",CloudTextStyle.SUBTITLE))
+        add(panel,button("İptal",CloudKind.SECONDARY,action=cancel))
+        com.bulut.cloudbot.automation.FarmTask.entries.filter { it!=com.bulut.cloudbot.automation.FarmTask.RESTOCK }.forEach { task ->
+            add(panel,button(task.title,CloudKind.SECONDARY,CloudSize.SMALL) { choose(task) },CloudTokens.smallSpacing)
+        }
+        return ScrollView(ctx).apply { addView(panel) }
     }
     fun teachingPanel(message:String,ready:Boolean,next:()->Unit,collapse:()->Unit,cancel:()->Unit):View {
         val panel=card()
