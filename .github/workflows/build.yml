@@ -72,7 +72,7 @@ jobs:
         env:
           CLOUDBOT_KEYSTORE_PASSWORD: ${{ secrets.CLOUDBOT_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon "-PcloudBotBuildNumber=$GITHUB_RUN_NUMBER" :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
-      - name: Verify embedded offline catalog and YOLO
+      - name: Verify embedded offline catalog and RF-DETR
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -83,14 +83,14 @@ jobs:
           digest = hashlib.sha256(data).hexdigest()
           assert digest in Path("app/src/main/java/com/bulut/cloudbot/knowledge/FarmCatalog.kt").read_text()
           with ZipFile("app/build/outputs/apk/release/app-release.apk") as apk:
-              forbidden = ("qwen", "llama", "ggml", "libmtmd", ".gguf", "mmproj")
+              forbidden = ("qwen", "llama", "ggml", "libmtmd", ".gguf", "mmproj", "yolo11n")
               assert not any(any(token in name.lower() for token in forbidden) for name in apk.namelist()), "Retired runtime found in APK"
               print("Retired runtime absent from APK.")
               assert apk.read("assets/knowledge/farm_catalog_v12.sqlite") == data
-              model = apk.read("assets/cloudbot-yolo11n-717.onnx")
-              assert len(model) == 11599339
-              assert hashlib.sha256(model).hexdigest() == "2a7b96d95f0a53ab4fd667293c747eb5c376f130de424a004505d7f4982e40bc"
-              print("Embedded YOLO SHA-256 verified.")
+              model = apk.read("assets/cloudbot-rfdetr-nano-v2.onnx")
+              assert len(model) == 54905755
+              assert hashlib.sha256(model).hexdigest() == "70b3c9cf9b7f732c62044091c727ddf7ff907087065830d8f0125dbabd952a60"
+              print("Embedded RF-DETR SHA-256 verified.")
           print("Embedded SQLite catalog verified: " + digest)
           PY
       - name: Verify and publish APK directly

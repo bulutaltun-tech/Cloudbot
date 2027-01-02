@@ -1,0 +1,102 @@
+[
+  {
+    "image_id": 0,
+    "pytorch_count": 4,
+    "fp32_count": 4,
+    "compressed_count": 4,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 201.9
+  },
+  {
+    "image_id": 1,
+    "pytorch_count": 3,
+    "fp32_count": 3,
+    "compressed_count": 3,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 191.8
+  },
+  {
+    "image_id": 2,
+    "pytorch_count": 53,
+    "fp32_count": 53,
+    "compressed_count": 53,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 182.5
+  },
+  {
+    "image_id": 20,
+    "pytorch_count": 6,
+    "fp32_count": 6,
+    "compressed_count": 6,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 232.3
+  },
+  {
+    "image_id": 40,
+    "pytorch_count": 3,
+    "fp32_count": 3,
+    "compressed_count": 3,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 180.6
+  },
+  {
+    "image_id": 100,
+    "pytorch_count": 14,
+    "fp32_count": 14,
+    "compressed_count": 14,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 190.4
+  },
+  {
+    "image_id": 180,
+    "pytorch_count": 4,
+    "fp32_count": 4,
+    "compressed_count": 4,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 194.0
+  },
+  {
+    "image_id": 250,
+    "pytorch_count": 12,
+    "fp32_count": 12,
+    "compressed_count": 12,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 216.8
+  },
+  {
+    "image_id": 320,
+    "pytorch_count": 9,
+    "fp32_count": 9,
+    "compressed_count": 9,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 179.9
+  },
+  {
+    "image_id": 381,
+    "pytorch_count": 1,
+    "fp32_count": 1,
+    "compressed_count": 1,
+    "source_match": 1.0,
+    "compressed_match": 1.0,
+    "compressed_reverse_match": 1.0,
+    "latency_ms": 187.7
+  }
+]

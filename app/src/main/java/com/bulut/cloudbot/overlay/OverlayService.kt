@@ -722,6 +722,7 @@ class OverlayService : Service() {
                                     com.bulut.cloudbot.vision.ObjectKind.PRODUCT -> "Ürün"
                                     com.bulut.cloudbot.vision.ObjectKind.MACHINE -> "Makine"
                                     com.bulut.cloudbot.vision.ObjectKind.ANIMAL -> "Hayvan"
+                                    com.bulut.cloudbot.vision.ObjectKind.DETECTED_UNKNOWN -> "Diğer"
                                 }
                                 "$name ${kinds[it] ?: 0}"
                             }
@@ -736,7 +737,7 @@ class OverlayService : Service() {
                                         com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> "şekil adayı"
                                         com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> "OCR etiketi"
                                         com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> "görsel eşleşme"
-                                        com.bulut.cloudbot.vision.ObjectEvidence.YOLO_CANDIDATE -> "YOLO adayı"
+                                        com.bulut.cloudbot.vision.ObjectEvidence.RF_DETR_CANDIDATE -> "RF-DETR adayı"
                                     }
                                     append("\n${obj.label} • $evidence • ${(obj.confidence*100).roundToInt()}/100")
                                     append(" • (${obj.screenX.roundToInt()},${obj.screenY.roundToInt()})")

@@ -1,0 +1,2 @@
+*.onnx binary
+app/model/rfdetr/part-* binary

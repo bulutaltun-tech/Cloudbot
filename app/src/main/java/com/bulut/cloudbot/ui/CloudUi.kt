@@ -452,13 +452,13 @@ class CloudUi(private val ctx: Context, val dark: Boolean, paletteOverride: Clou
                         com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> "şekil"
                         com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> "OCR etiketi"
                         com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> "referans"
-                        com.bulut.cloudbot.vision.ObjectEvidence.YOLO_CANDIDATE -> "YOLO adayı"
+                        com.bulut.cloudbot.vision.ObjectEvidence.RF_DETR_CANDIDATE -> "RF-DETR adayı"
                     }
                     val color=when(obj.evidence) {
                         com.bulut.cloudbot.vision.ObjectEvidence.FIELD_PATTERN -> palette.primary
                         com.bulut.cloudbot.vision.ObjectEvidence.CATALOG_LABEL -> palette.muted
                         com.bulut.cloudbot.vision.ObjectEvidence.LOCAL_REFERENCE -> palette.text
-                        com.bulut.cloudbot.vision.ObjectEvidence.YOLO_CANDIDATE -> palette.primary
+                        com.bulut.cloudbot.vision.ObjectEvidence.RF_DETR_CANDIDATE -> palette.primary
                     }
                     mark(obj.bounds,"${obj.label} • ${(obj.confidence*100).toInt()}/100 • $evidence",color)
                 }

@@ -3,7 +3,7 @@ package com.bulut.cloudbot
 import android.content.Context
 import java.io.File
 
-/** Only the former app-owned weights and partials, never the catalog, YOLO or teaching data. */
+/** Only the former app-owned weights and partials, never the catalog, current detector or teaching data. */
 internal object LegacyModelCleanup {
     private const val directory="qwen3vl-52d6c8ffea26cc873ac5ad116f8631268d7eb503"
     private val names=listOf("Qwen3VL-2B-Instruct-Q4_K_M.gguf","mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf")
@@ -19,6 +19,14 @@ internal object LegacyModelCleanup {
         if(ok && dir.list()?.isEmpty()==true)dir.delete()
         return ok
     }
+    fun removeRetiredDetector(files:File):Boolean {
+        var ok=true
+        for(name in listOf("cloudbot-yolo11n-717.onnx","yolo-new.tmp","yolo-bundled.tmp")) {
+            val file=File(files,name)
+            if(file.exists() && (file.canonicalFile.parentFile!=files.canonicalFile || !file.isFile || !file.delete()))ok=false
+        }
+        return ok
+    }
     fun run(context:Context) {
         // Preserve performance history; all actual behavior samples live in separate, untouched stores.
         runCatching {
@@ -32,6 +40,8 @@ internal object LegacyModelCleanup {
                 transfer.edit().remove("kind").remove("status").apply()
                 context.getSystemService(android.app.NotificationManager::class.java)?.cancel(72)
             }
+            check(removeRetiredDetector(context.filesDir)) { "Retired detector cleanup incomplete" }
+            context.getSharedPreferences("yolo_local",Context.MODE_PRIVATE).edit().clear().apply()
             check(removeWeights(context.filesDir)) { "Retired model cleanup incomplete" }
         }.onFailure {
             (context as? CloudBotApplication)?.errors?.record(com.bulut.cloudbot.diagnostics.ErrorCode.LEGACY_MODEL_FAILED,it)

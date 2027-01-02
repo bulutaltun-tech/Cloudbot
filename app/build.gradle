@@ -47,21 +47,37 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
- // Private build: reject missing or altered embedded YOLO weights before packaging.
-def embeddedYolo = file('src/main/assets/cloudbot-yolo11n-717.onnx')
-tasks.register('verifyEmbeddedYolo') {
-    inputs.file embeddedYolo
+// Reassemble the exact model from verified repository chunks; the APK contains a single ONNX asset.
+def detectorParts = (0..<10).collect { file(String.format('model/rfdetr/part-%02d',it)) }
+def detectorAssetDir = layout.buildDirectory.dir('generated/rfdetrAssets')
+def embeddedDetector = detectorAssetDir.map { it.file('cloudbot-rfdetr-nano-v2.onnx') }
+android.sourceSets.main.assets.srcDir(detectorAssetDir)
+tasks.register('verifyEmbeddedDetector') {
+    inputs.files detectorParts
+    outputs.file embeddedDetector
     doLast {
-        if (embeddedYolo.length() != 11599339L) throw new GradleException('Embedded YOLO model size mismatch')
+        def output = embeddedDetector.get().asFile
+        output.parentFile.mkdirs()
+        def temp = new File(output.parentFile, 'rfdetr.tmp')
         def md = java.security.MessageDigest.getInstance('SHA-256')
-        embeddedYolo.withInputStream { input ->
-            byte[] buffer = new byte[65536]
-            int n
-            while ((n = input.read(buffer)) != -1) { md.update(buffer, 0, n) }
-        }
-        if (md.digest().encodeHex().toString() != '2a7b96d95f0a53ab4fd667293c747eb5c376f130de424a004505d7f4982e40bc') {
-            throw new GradleException('Embedded YOLO model SHA-256 mismatch')
-        }
+        try {
+            temp.withOutputStream { out ->
+                detectorParts.eachWithIndex { part, i ->
+                    long expected = i < 9 ? 6000000L : 905755L
+                    if (part.length() != expected) throw new GradleException('RF-DETR part size mismatch: '+i)
+                    part.withInputStream { input ->
+                        byte[] buffer = new byte[65536]
+                        int n
+                        while ((n = input.read(buffer)) != -1) { md.update(buffer, 0, n); out.write(buffer, 0, n) }
+                    }
+                }
+            }
+            if (temp.length() != 54905755L || md.digest().encodeHex().toString() != '70b3c9cf9b7f732c62044091c727ddf7ff907087065830d8f0125dbabd952a60') {
+                throw new GradleException('Embedded RF-DETR model SHA-256 mismatch')
+            }
+            java.nio.file.Files.move(temp.toPath(), output.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
     }
 }
-tasks.named('preBuild').configure { dependsOn 'verifyEmbeddedYolo' }
+tasks.named('preBuild').configure { dependsOn 'verifyEmbeddedDetector' }
+tasks.configureEach { if (name.startsWith('merge') && name.endsWith('Assets')) dependsOn 'verifyEmbeddedDetector' }

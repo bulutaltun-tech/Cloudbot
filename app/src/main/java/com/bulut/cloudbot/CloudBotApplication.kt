@@ -33,7 +33,7 @@ class CloudBotApplication : Application() {
         if(::errors.isInitialized) errors.recordAgent("RESOURCE","reason=TRIM_MEMORY level=$level")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             if(referencesDelegate.isInitialized()) visualReferences.clearCache()
-            if(yoloDelegate.isInitialized()) yoloVision.release()
+            if(detectorDelegate.isInitialized()) detectorVision.release()
         }
     }
 
@@ -67,8 +67,8 @@ class CloudBotApplication : Application() {
         visualReferences.selectedId()?.let { reference(it) }
 
     val updates by lazy { com.bulut.cloudbot.update.UpdateManager(this,errors) }
-    private val yoloDelegate=lazy { com.bulut.cloudbot.vision.YoloEngine(this,errors) }
-    val yoloVision by yoloDelegate
+    private val detectorDelegate=lazy { com.bulut.cloudbot.vision.RfDetrEngine(this,errors) }
+    val detectorVision by detectorDelegate
 
     override fun onCreate() {
         super.onCreate()

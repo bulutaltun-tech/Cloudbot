@@ -262,10 +262,10 @@ class AutomationRunner(
         val examples=index?.learned.orEmpty()
         val w=frame.sourceWidth;val h=frame.sourceHeight
         if(w<=0 || h<=0) return null
-        val yolo=frame.objects.filter { it.evidence==ObjectEvidence.YOLO_CANDIDATE }
-        // YOLO only prioritizes an already approved OpenCV match; it never authorizes a gesture.
+        val detected=frame.objects.filter { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }
+        // RF-DETR only prioritizes an already approved OpenCV match; it never authorizes a gesture.
         for(obj in frame.objects.sortedByDescending { candidate -> candidate.confidence +
-            if(yolo.any { it.id==candidate.id && com.bulut.cloudbot.vision.sameObject(it.bounds,candidate.bounds) }) 1.0 else 0.0 }) {
+            if(detected.any { it.id==candidate.id && com.bulut.cloudbot.vision.sameObject(it.bounds,candidate.bounds) }) 1.0 else 0.0 }) {
             if(obj.evidence!=ObjectEvidence.LOCAL_REFERENCE || obj.confidence<.96) continue
             val ex=examples.firstOrNull { it.reference.id==obj.referenceId && !it.negative && it.state==LearningState.RIPE } ?: continue
             val id=ex.label.id

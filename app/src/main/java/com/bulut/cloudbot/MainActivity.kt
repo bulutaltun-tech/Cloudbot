@@ -39,7 +39,6 @@ class MainActivity : Activity() {
     private lateinit var ui: CloudUi
     private var pendingReference: VisualReference? = null
     private var referenceBusy = false
-    private var yoloImporting = false
     private var cropDialog: android.app.Dialog? = null
     private val cloudApp get() = application as CloudBotApplication
     private val updateChanged: () -> Unit = {
@@ -313,7 +312,7 @@ class MainActivity : Activity() {
             })
             ui.add(shell.body,visuals)
             val detectorCard = ui.card()
-            ui.add(detectorCard,ui.setting("Görsel yapay zekâ","YOLO · OpenCV · OCR",R.drawable.ic_info) { navigate(Page.DETECTOR) })
+            ui.add(detectorCard,ui.setting("Görsel yapay zekâ","RF-DETR · OpenCV · OCR",R.drawable.ic_info) { navigate(Page.DETECTOR) })
             ui.add(shell.body,detectorCard)
             val appearance = ui.card()
             ui.add(appearance,ui.text("Görünüm",CloudTextStyle.SUBTITLE))
@@ -358,22 +357,13 @@ class MainActivity : Activity() {
     private fun renderDetector(shell: CloudUi.Shell) {
         ui.add(shell.body,ui.text("Görsel analiz",CloudTextStyle.TITLE))
         ui.add(shell.body,ui.button("Ayarlara dön",CloudKind.SECONDARY) { navigate(Page.SETTINGS) })
-        val detector=cloudApp.yoloVision
-        val yolo=ui.card()
-        ui.add(yolo,ui.text("YOLO11n • Yerel refleks",CloudTextStyle.SUBTITLE))
-        ui.add(yolo,ui.text(detector.status))
-        ui.add(yolo,ui.text("717 sınıflı doğrulanmış ONNX model APK içinde hazır gelir. YOLO adayları OpenCV ve öğrenme doğrulamasını destekler; model seçmeniz gerekmez.",CloudTextStyle.CAPTION))
-        if(yoloImporting) ui.add(yolo,ui.text("Model doğrulanıyor…"))
-        else ui.add(yolo,ui.button("ONNX modelini yeniden yükle",CloudKind.SECONDARY) {
-            try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE);type="*/*"
-            },73) } catch(e:Exception) { reportActionFailure(ErrorCode.VISION_FAILED,e) }
-        })
-        if(detector.installed) {
-            ui.add(yolo,ui.button(if(detector.enabled) "YOLO'yu kapat" else "YOLO'yu aç",CloudKind.SECONDARY) { detector.enable(!detector.enabled);render() })
-            ui.add(yolo,ui.button(if(detector.accelerated) "NNAPI denemesini kapat" else "NNAPI hızlandırmayı dene",CloudKind.SECONDARY) { detector.acceleration(!detector.accelerated);render() })
-        }
-        ui.add(shell.body,yolo)
+        val detector=cloudApp.detectorVision
+        val card=ui.card()
+        ui.add(card,ui.text("RF-DETR Nano v2 • Yerel refleks",CloudTextStyle.SUBTITLE))
+        ui.add(card,ui.text(detector.status))
+        ui.add(card,ui.text("712 sınıflı ONNX model APK içinde hazır gelir. RF-DETR adayları OpenCV ve öğrenme doğrulamasını destekler.",CloudTextStyle.CAPTION))
+        if(detector.installed) ui.add(card,ui.button(if(detector.enabled) "RF-DETR kapat" else "RF-DETR aç",CloudKind.SECONDARY) { detector.enable(!detector.enabled);render() })
+        ui.add(shell.body,card)
     }
 
     private fun renderKnowledge(shell: CloudUi.Shell) {
@@ -618,21 +608,6 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int,resultCode: Int,data: Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==73) {
-            val uri=data?.data
-            if(resultCode==RESULT_OK && uri!=null && !yoloImporting) {
-                yoloImporting=true;render()
-                cloudApp.yoloVision.install(uri) { ok ->
-                    yoloImporting=false
-                    if(!isFinishing && !isDestroyed) {
-                        render()
-                        ui.dialog(if(ok) "YOLO hazır" else "Model doğrulanamadı",
-                            if(ok) "SHA-256 doğrulandı. Model yerel olarak etkin." else "Yalnızca doğrulanmış CloudBot ONNX dosyası kabul edilir.",emptyList())
-                    }
-                }
-            }
-            return
-        }
         if (requestCode != 72) return
         val ref = pendingReference
         pendingReference = null

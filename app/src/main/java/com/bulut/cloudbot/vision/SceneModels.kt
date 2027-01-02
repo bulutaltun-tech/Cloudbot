@@ -5,8 +5,8 @@ import java.util.Locale
 import java.text.Normalizer
 import kotlin.math.abs
 
-enum class ObjectKind { FIELD, CROP, PRODUCT, MACHINE, ANIMAL }
-enum class ObjectEvidence { FIELD_PATTERN, CATALOG_LABEL, LOCAL_REFERENCE, YOLO_CANDIDATE }
+enum class ObjectKind { FIELD, CROP, PRODUCT, MACHINE, ANIMAL, DETECTED_UNKNOWN }
+enum class ObjectEvidence { FIELD_PATTERN, CATALOG_LABEL, LOCAL_REFERENCE, RF_DETR_CANDIDATE }
 enum class FieldState(val title: String) { EMPTY("Boş aday"), PLANTED("Ekili aday"), RIPE("Olgun aday"), UNKNOWN("Durum bilinmiyor") }
 
 /** A location is in screenshot pixels; display center is not an approved tap target.
