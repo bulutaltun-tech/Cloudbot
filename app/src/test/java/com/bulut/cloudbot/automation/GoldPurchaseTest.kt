@@ -50,6 +50,8 @@ class GoldPurchaseTest {
         assertEquals("ui:blocked",ActionText.resolve("Buy for 10")?.id)
         assertEquals("ui:offer:2:10",ActionText.resolve("2 adet 10 altına satın al")?.id)
         assertEquals("ui:blocked",ActionText.resolve("10 elmas")?.id)
+        assertEquals("ui:blocked",ActionText.resolve("10 $")?.id)
+        assertEquals("ui:offer:3:27",ActionText.resolve("3 adet 27 altına satın al")?.id)
         assertEquals("ui:blocked",ActionText.resolve("Google Play payment")?.id)
     }
     @Test fun explicitOrderReadinessAndOutcomeRequired() {

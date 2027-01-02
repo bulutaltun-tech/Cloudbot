@@ -27,15 +27,15 @@ internal object ActionText {
         "boat sent" to "done:boat_send","gemi gönderildi" to "done:boat_send")
         .mapKeys { normalizeSceneLabel(it.key) }
     private val price=Regex("buy ([1-9][0-9]?) for ([1-9][0-9]{0,5}) coins?")
-    private val trPrice=Regex("([1-9][0-9]?) adet ([1-9][0-9]{0,5}) altına satın al".let(::normalizeSceneLabel))
+    private val trPrice=Regex("([1-9][0-9]?) adet ([1-9][0-9]{0,5}) altina satin al")
     private val balance=Regex("(?:coins|altin)[: ]+([0-9]{1,9})")
     private val required=Regex("(?:required|gerekli)[: ]+([1-9][0-9]{0,5})")
     private val stock=Regex("(?:stock|stok)[: ]+([0-9]{1,6})")
-    private val danger=Regex("(?:^|[^a-z0-9])(?:diamonds?|gems?|elmas|premium|real money|gerçek para|payment|ödeme|google play|in app purchase|₺|\$|€)(?:$|[^a-z0-9])")
+    private val danger=Regex("(?:^|[^a-z0-9])(?:diamonds?|gems?|elmas|premium|real money|gerçek para|payment|ödeme|google play|in app purchase)(?:$|[^a-z0-9])")
     fun resolve(text:String):SceneLabel? {
         if(text.length !in 2..100)return null
         val n=normalizeSceneLabel(text)
-        val id=if(danger.containsMatchIn(n)) "blocked" else tokens[n] ?: (price.matchEntire(n) ?: trPrice.matchEntire(n))?.let { "offer:${it.groupValues[1]}:${it.groupValues[2]}" }
+        val id=if(n.any { it in listOf('₺','$','€','£') } || danger.containsMatchIn(n)) "blocked" else tokens[n] ?: (price.matchEntire(n) ?: trPrice.matchEntire(n))?.let { "offer:${it.groupValues[1]}:${it.groupValues[2]}" }
             ?: balance.matchEntire(n)?.let { "coins:${it.groupValues[1]}" }
             ?: stock.matchEntire(n)?.let { "stock:${it.groupValues[1]}" }
             ?: required.matchEntire(n)?.let { "required:${it.groupValues[1]}" }
