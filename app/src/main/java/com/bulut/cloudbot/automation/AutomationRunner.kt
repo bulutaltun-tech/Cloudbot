@@ -55,7 +55,8 @@ class AutomationRunner(
                 runCatching { app.inventory.saveVisual(item,count,now) }.onFailure { app.errors.record(ErrorCode.DECISION_FAILED,it) }
             }
         }
-        trace("STOCK",if(agreed.isNotEmpty()) "TWO_FRAME_MATCH" else if(reading!=null) "AWAIT_SECOND" else "NO_CONTEXT_PAIR",
+        val stockContext=frame.objects.any { it.detectorClass=="field-tool-seed" || it.id?.startsWith("visual:stock-header:")==true }
+        trace("STOCK",if(agreed.isNotEmpty()) "TWO_FRAME_MATCH" else if(reading!=null) "AWAIT_SECOND" else if(stockContext) "NO_CONTEXT_PAIR" else "NOT_APPLICABLE",
             metrics="context=${reading?.context ?: "none"} picker=${frame.objects.count { it.detectorClass=="field-tool-seed" }} headers=${frame.objects.count { it.id?.startsWith("visual:stock-header:")==true }} close=${frame.objects.count { it.detectorClass=="close-button" }} numbers=${frame.numbers.size} pairs=${reading?.counts?.size ?: 0} confirmed=${agreed.size} ids=${agreed.entries.take(8).joinToString(",") { "${it.key}:${it.value}" }}")
         return agreed
     }
@@ -180,7 +181,7 @@ class AutomationRunner(
     }
     private fun trace(phase:String, reason:String, plan:AgentPlan?=null, metrics:String="") {
         fun box(b:AgentBox?)=b?.let { "[${it.x1},${it.y1},${it.x2},${it.y2}]" } ?: "none"
-        app.errors.recordAgent(phase,"attempt=$attempt reason=$reason task=${activeTask?.name ?: "none"} goal=${plan?.goal?.name ?: "none"} gesture=${plan?.gesture ?: "none"} source=${box(plan?.box)} destination=${box(plan?.destination)} coord=normalized1000 $metrics")
+        app.errors.recordAgent(phase,"attempt=$attempt reason=$reason task=${activeTask?.name ?: "none"} goal=${plan?.goal?.name ?: "none"} gesture=${plan?.gesture ?: "none"} source=${box(plan?.box)} destination=${box(plan?.destination)} ${if(plan!=null) "coord=normalized1000" else ""} $metrics")
     }
     private fun rejected(token:Long,phase:String,reason:String,plan:AgentPlan?=null,metrics:String="",delay:Long=2600) {
         trace(phase,reason,plan,metrics)
@@ -220,8 +221,8 @@ class AutomationRunner(
             }
             frames.add(frame)
             val fields=result.objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN }
-            trace("SCENE","READY",metrics="ms=${result.elapsedMs} candidates=${result.objects.size} rf=${result.objects.count { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }} fields=${FieldState.entries.joinToString(",") { state -> "${state.name}:${fields.count { it.fieldState==state }}" }} refs=${result.scannedReferences} ocr=$useOcr")
-            if(fields.isNotEmpty()) trace("FIELD_OBJECTS","PATTERNS",metrics=fields.take(12).joinToString(" ") { "${it.fieldState}@${it.bounds.x},${it.bounds.y},${it.bounds.width},${it.bounds.height}" })
+            trace("SCENE","READY",metrics="ms=${result.elapsedMs} capture=${frame.sourceWidth}x${frame.sourceHeight} candidates=${result.objects.size} rf=${result.objects.count { it.evidence==ObjectEvidence.RF_DETR_CANDIDATE }} fields=${FieldState.entries.joinToString(",") { state -> "${state.name}:${fields.count { it.fieldState==state }}" }} refs=${result.scannedReferences} ocr=$useOcr")
+            if(fields.isNotEmpty()) trace("FIELD_OBJECTS","PATTERNS",metrics="coord=capturePixels "+fields.take(12).joinToString(" ") { "${it.fieldState}@${it.bounds.x},${it.bounds.y},${it.bounds.width},${it.bounds.height}" })
             if(useOcr) observeStock(frame)
             done(frame,result)
         }
@@ -264,6 +265,7 @@ class AutomationRunner(
             val now=SystemClock.elapsedRealtime();val wall=System.currentTimeMillis()
             val finger=AgentFingerprint.screen(first.bitmap)
             val stock=app.inventory.freshVisual(wall)
+            val currentStockReading=stockReading(first)
             if(!GoldPurchase.flagged(result.objects))observeNeeds(result.objects,stock,now)
             val options=mutableListOf<Opportunity>()
             val rejects=linkedMapOf<String,Int>()
@@ -277,6 +279,15 @@ class AutomationRunner(
                     GoldPurchase.propose(result.objects,first.sourceWidth,first.sourceHeight,cropIds,needed(now),stockIds)?.let {
                         options.add(Opportunity(FarmTask.RESTOCK,it,OpportunityRoute.PURCHASE,115))
                     }
+                } else if(Navigation.harvestPicker(result.objects)) {
+                    BuiltInReflex.resumeHarvest(result.objects,first.sourceWidth,first.sourceHeight,reject=::reject).forEach {
+                        options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,125))
+                    }
+                } else if(Navigation.fieldPicker(result.objects)) {
+                    BuiltInReflex.resumePlant(result.objects,first.sourceWidth,first.sourceHeight,currentStockReading?.counts.orEmpty(),cropIds).forEach {
+                        options.add(Opportunity(FarmTask.PLANT,it,OpportunityRoute.FIELD,120))
+                    }
+                    if(options.isEmpty())reject("SEED_PICKER_NEEDS_POSITIVE_STOCK_AND_EMPTY_TILE")
                 } else {
                     BuiltInReflex.openAll(FarmTask.HARVEST,result.objects,first.sourceWidth,first.sourceHeight,cropIds,reject=::reject).forEach {
                         options.add(Opportunity(FarmTask.HARVEST,it,OpportunityRoute.FIELD,if(it.expected.endsWith("probe")) 92 else 98))
@@ -307,12 +318,16 @@ class AutomationRunner(
                     if(it.evidence=="close view") 15 else if(it.evidence=="inspect orderboard") 52 else 45))
             }
             if(GoldPurchase.flagged(result.objects))reject("PAYMENT_OR_PREMIUM_TEXT")
-            if(Navigation.modal(result.objects))reject("MODAL_VISIBLE")
-            if(stock.isEmpty() && options.none { it.task==FarmTask.HARVEST || it.task==FarmTask.EXPLORE })reject("STOCK_NOT_OBSERVED")
+            if(Navigation.nonFieldModal(result.objects))reject("OTHER_VIEW_VISIBLE")
+            if(Navigation.harvestPicker(result.objects) && options.isEmpty())reject("OPEN_HARVEST_PICKER_WAITING_FOR_TARGET")
+            if(stock.isEmpty() && Navigation.nonFieldModal(result.objects) &&
+                result.objects.any { it.id?.startsWith("visual:stock-header:")==true })reject("INVENTORY_STOCK_UNREADABLE")
             val world=worldTracker.observe(FarmTask.STOCK_AUDIT,wall,finger,result.objects,app.inventory.snapshot(),false,false)
             // Scope is assigned only after the visible candidates compete. Check plan validity before ranking.
             val viable=options.filter { option ->
                 activeTask=option.task;activeRoute=option.route
+                harvestPickerVerified=option.route==OpportunityRoute.FIELD && option.plan.goal==FarmGoal.HARVEST && option.plan.gesture=="DRAG"
+                pickerItem=if(harvestPickerVerified) option.plan.item else null
                 val reason=invalidReason(option.plan) ?: (if(option.plan.spec(first.geometry!!)==null) "GESTURE_GEOMETRY" else null)
                 if(reason!=null)reject(option.task.name+":"+reason)
                 reason==null
@@ -324,7 +339,7 @@ class AutomationRunner(
             trace("AUTO_REJECTS","COUNTS",metrics=rejects.entries.joinToString(" ") { "${it.key}=${it.value}" })
             release(first)
             if(winner==null) {
-                val delay=autonomous.waitMs(world.sceneChanged)
+                val delay=autonomous.waitMs(world.sceneChanged,Navigation.harvestPicker(result.objects))
                 changed("Güvenli hedef yok • ${rejects.keys.firstOrNull() ?: "tekrar sınırı"} • ${delay/1000} sn")
                 trace("AUTO","IDLE_BACKOFF",metrics="ms=$delay")
                 // Rotate references during idle without another immediate scan.
@@ -335,13 +350,16 @@ class AutomationRunner(
             }
             activeTask=winner.task;activePlan=winner.plan;activeRoute=winner.route
             builtinAction=winner.route==OpportunityRoute.FIELD;memoryAction=winner.route==OpportunityRoute.MEMORY
+            // Resume candidate is gated again in confirmBuiltin before dispatch.
+            harvestPickerVerified=builtinAction && winner.plan.goal==FarmGoal.HARVEST && winner.plan.gesture=="DRAG"
+            pickerItem=if(harvestPickerVerified) winner.plan.item else null
             autonomous.active()
             trace("VISUAL_SELECTOR",winner.route.name,winner.plan,"opportunity=${winner.route.name}")
             // The selected visual opportunity directly enters the bounded executor.
             // No second GOAP or behavior-tree decision can veto it.
             stage(ActionStage.CONFIRM)
             main.postDelayed({ if(live(token)) when(winner.route) {
-                OpportunityRoute.FIELD -> confirmBuiltin(token,winner.task,winner.plan)
+                OpportunityRoute.FIELD -> confirmBuiltin(token,winner.task,winner.plan,currentStockReading)
                 OpportunityRoute.LEARNED_HARVEST -> confirmLearned(token,winner.plan)
                 OpportunityRoute.MEMORY -> confirmBehavior(token,winner.task,winner.plan)
                 OpportunityRoute.VISIBLE,OpportunityRoute.PURCHASE -> confirmVisible(token,winner)
@@ -379,13 +397,22 @@ class AutomationRunner(
             fresh(token,frame,plan)
         }
     }
-    private fun confirmBuiltin(token:Long,task:FarmTask,first:AgentPlan) {
+    private fun confirmBuiltin(token:Long,task:FarmTask,first:AgentPlan,firstStock:VisualStock.Reading?) {
         scene(token) { frame,_ ->
-            val plan=BuiltInReflex.open(task,frame.objects,frame.sourceWidth,frame.sourceHeight,cropIds,first)
+            val resume=task==FarmTask.HARVEST && first.gesture=="DRAG"
+            val resumePlant=task==FarmTask.PLANT && first.gesture=="DRAG"
+            val plan=if(resume) BuiltInReflex.resumeHarvest(frame.objects,frame.sourceWidth,frame.sourceHeight,first).firstOrNull()
+                else if(resumePlant) BuiltInReflex.resumePlant(frame.objects,frame.sourceWidth,frame.sourceHeight,
+                    VisualStock.consensus(firstStock,stockReading(frame)),cropIds,first).firstOrNull()
+                else BuiltInReflex.open(task,frame.objects,frame.sourceWidth,frame.sourceHeight,cropIds,first)
             if(plan==null || invalidReason(plan)!=null) {
                 release(frame);rejected(token,"CONFIRM","BUILTIN_DISAGREEMENT",first);return@scene
             }
-            trace("CONFIRM","BUILTIN_TWO_FRAMES",plan)
+            if(resume) {
+                harvestPickerVerified=true;pickerItem=plan.item
+                stage(ActionStage.PICKER_VERIFIED)
+            }
+            trace("CONFIRM",if(resume) "OPEN_SICKLE_TWO_FRAMES" else "BUILTIN_TWO_FRAMES",plan)
             fresh(token,frame,plan)
         }
     }
@@ -498,6 +525,8 @@ class AutomationRunner(
                     release(before);rejected(token,"DISPATCH","STALE_OR_OVERLAY",plan);return@post
                 }
                 if(invalidReason(plan)!=null) { release(before);stop("Görev kapsamı değişti.");return@post }
+                // Quarantine an uncertain actual drag, not only the earlier picker-opening TAP.
+                if(plan.goal in setOf(FarmGoal.HARVEST,FarmGoal.PLANT) && plan.gesture=="DRAG")activePlan=plan
                 stage(ActionStage.ACTION_PENDING)
                 var answered=false
                 val timeout=Runnable { if(!answered && live(token)) { trace("DISPATCH","CALLBACK_TIMEOUT",plan);stop("Erişilebilirlik yanıtı yok; işlem tekrar edilmedi.") } }
@@ -562,8 +591,8 @@ class AutomationRunner(
                 main.postDelayed({ if(live(token)) scene(token) { two,_ ->
                     val ok=first && valid(two)
                     // No unverified opening is treated as a task success.
+                    trace("NAV",if(ok) "TWO_FRAME_VIEW_CONFIRMED" else "VIEW_UNCONFIRMED",plan,"requested=${plan.evidence.replace(" ","_")} first=$first picker=${Navigation.fieldPicker(two.objects)}")
                     release(before);release(two)
-                    trace("NAV",if(ok) "TWO_FRAME_VIEW_CONFIRMED" else "VIEW_UNCONFIRMED",plan)
                     if(ok) {
                         ownedView=plan.evidence!="close view";navigations++
                         autonomous.succeeded(FarmTask.EXPLORE,plan,SystemClock.elapsedRealtime(),if(ownedView) 120_000L else 2500L)
@@ -602,12 +631,26 @@ class AutomationRunner(
             // A successful dispatch might consume stock even if the result is uncertain.
             if(plan.item.isNotEmpty()) runCatching { app.inventory.invalidateVisual(plan.item) }.onFailure { app.errors.record(ErrorCode.DECISION_FAILED,it) }
             lastStock=null;lastStockGeometry=null;lastStockAt=0
+            val target=plan.destination
+            val patternAllowed=plan.goal==FarmGoal.HARVEST && target!=null &&
+                BuiltInReflex.ripeAt(target,before.objects,before.sourceWidth,before.sourceHeight)
+            fun resultMatches(after:DebugSnapshot):Boolean {
+                val diff=if(target!=null) AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,target),AgentFingerprint.local(after.bitmap,target)) else 0.0
+                val ok=before.geometry==after.geometry && BuiltInReflex.verified(plan,after.objects,after.sourceWidth,after.sourceHeight,diff,patternAllowed)
+                trace("VERIFY",if(ok) "BUILTIN_POSITIVE_FRAME" else "BUILTIN_STATE_UNCONFIRMED",plan,"targetDiff=$diff")
+                return ok
+            }
             scene(token) { after,_ ->
-                val target=plan.destination
-                val changed=if(target!=null) AgentFingerprint.difference(AgentFingerprint.local(before.bitmap,target),AgentFingerprint.local(after.bitmap,target)) else 0.0
-                val ok=before.geometry==after.geometry && BuiltInReflex.verified(plan,after.objects,after.sourceWidth,after.sourceHeight,changed)
-                trace("VERIFY",if(ok) "BUILTIN_STATE_TRANSITION" else "BUILTIN_STATE_UNCONFIRMED",plan,"targetDiff=$changed")
-                finishVerification(token,before,after,plan,ok)
+                val one=resultMatches(after)
+                if(!one || plan.goal!=FarmGoal.HARVEST) {
+                    finishVerification(token,before,after,plan,one);return@scene
+                }
+                release(after)
+                main.postDelayed({ if(live(token)) scene(token) { confirmed,_ ->
+                    val ok=resultMatches(confirmed)
+                    trace("VERIFY",if(ok) "BUILTIN_STATE_TRANSITION_TWO_FRAMES" else "BUILTIN_STATE_UNCONFIRMED",plan)
+                    finishVerification(token,before,confirmed,plan,ok)
+                } },300)
             }
             return
         }

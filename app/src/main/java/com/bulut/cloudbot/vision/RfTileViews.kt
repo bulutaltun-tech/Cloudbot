@@ -3,6 +3,16 @@ package com.bulut.cloudbot.vision
 /** Same trained detector on overlapping views, remapped to the original frame.
  * Clipped objects at artificial crop edges cannot become gesture targets. */
 internal object RfTileViews {
+    private val fields=setOf("field-cell-empty","field-cell-mature","field-cell-first-empty","field-cell-first-mature")
+    fun needsDetail(found:Set<String>):Boolean {
+        // The actual compact sickle class is useful evidence, not a reason to run 4 more passes.
+        if(found.any { it in setOf("field-tool-foice","harvest-tool") })return false
+        if("field-tool-seed" in found)return true
+        return found.none { it in fields } ||
+            ("field-cell-first-mature" in found || "field-cell-first-empty" in found)
+    }
+    fun nextTile(current:Int,useful:Boolean):Int=if(useful) current.coerceIn(0,3) else (current.coerceIn(0,3)+1)%4
+
     fun regions(w:Int,h:Int):List<Region> {
         if(w<640 || h<480)return emptyList()
         val tw=w*3/5;val th=h*3/5

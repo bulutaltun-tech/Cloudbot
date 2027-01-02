@@ -12,7 +12,9 @@ internal object BuiltInReflex {
         cy(inner) in outer.y.toDouble()..(outer.y+outer.height).toDouble()
     internal fun box(r:Region,w:Int,h:Int):AgentBox? {
         if(!r.inside(w,h)) return null
-        return AgentBox(r.x*1000/w,r.y*1000/h,(r.x+r.width)*1000/w,(r.y+r.height)*1000/h).takeIf { it.valid() }
+        return AgentBox((r.x.toLong()*1000/w).toInt(),(r.y.toLong()*1000/h).toInt(),
+            (((r.x.toLong()+r.width)*1000+w-1)/w).toInt(),
+            (((r.y.toLong()+r.height)*1000+h-1)/h).toInt()).takeIf { it.valid() }
     }
     private fun tile(b:AgentBox)=b.x2-b.x1<=180 && b.y2-b.y1<=220
     private fun negative(objects:List<SceneObject>,r:Region)=objects.any { it.id?.startsWith(NEGATIVE_PREFIX)==true && sameObject(it.bounds,r) }
@@ -22,7 +24,9 @@ internal object BuiltInReflex {
     fun openAll(task:FarmTask,objects:List<SceneObject>,w:Int,h:Int,crops:Set<String>,previous:AgentPlan?=null,
                 reject:(String)->Unit={}):List<AgentPlan> {
         if(task !in setOf(FarmTask.PLANT,FarmTask.HARVEST))return emptyList()
-        if(GoldPurchase.flagged(objects) || Navigation.modal(objects)) { reject("MODAL_OR_PAYMENT");return emptyList() }
+        if(GoldPurchase.flagged(objects) || GoldPurchase.semantic(objects,"offer:").isNotEmpty()) { reject("PAYMENT_GUARD");return emptyList() }
+        if(Navigation.fieldPicker(objects)) { reject("FIELD_PICKER_ALREADY_OPEN");return emptyList() }
+        if(Navigation.nonFieldModal(objects)) { reject("OTHER_VIEW_VISIBLE");return emptyList() }
         val plans=mutableListOf<AgentPlan>()
         val planting=task==FarmTask.PLANT
         val state=if(planting) FieldState.EMPTY else FieldState.RIPE
@@ -69,22 +73,105 @@ internal object BuiltInReflex {
                 sameObject(ra,rb) && kotlin.math.abs(a.x-b.x)<=minOf(ra.width,rb.width)*.40 &&
                     kotlin.math.abs(a.y-b.y)<=minOf(ra.height,rb.height)*.40
             } }==true
+    /** The merged dataset has two sickle labels. Prefer the actual icon; the compact
+     * field-tool-foice class is an alternative only when unique and near a ripe cell.
+     * An existing open picker is not payment and must not require a new tap. */
+    private fun sickles(objects:List<SceneObject>,w:Int,h:Int):List<SceneObject> {
+        val icons=control(objects,"harvest-tool")
+        val panels=control(objects,"field-tool-foice")
+        if(icons.size>1 || panels.size>1)return emptyList()
+        if(icons.isNotEmpty())return icons.filter { panels.isEmpty() || contains(panels.single().bounds,it.bounds) }
+        return panels.filter { o ->
+            val b=box(o.bounds,w,h) ?: return@filter false
+            val ratio=o.bounds.width.toDouble()/o.bounds.height
+            o.confidence>=.85 && ratio in .65..1.55 && b.x2-b.x1<=110 && b.y2-b.y1<=190
+        }
+    }
+    fun ripeAt(target:AgentBox,objects:List<SceneObject>,w:Int,h:Int):Boolean =
+        objects.any { it.fieldState==FieldState.RIPE &&
+            (it.evidence==ObjectEvidence.FIELD_PATTERN || rf(it)) &&
+            box(it.bounds,w,h)?.let { b -> target.agrees(b) || b.agrees(target) }==true }
+    fun resumeHarvest(objects:List<SceneObject>,w:Int,h:Int,previous:AgentPlan?=null,
+                      reject:(String)->Unit={}):List<AgentPlan> {
+        if(!Navigation.harvestPicker(objects) || Navigation.harvestBlocked(objects))return emptyList()
+        val tool=sickles(objects,w,h).singleOrNull() ?: run { reject("SICKLE_NOT_UNIQUE");return emptyList() }
+        if(negative(objects,tool.bounds))return emptyList()
+        val source=box(tool.bounds,w,h) ?: return emptyList()
+        val model=objects.filter { rf(it) && it.fieldState==FieldState.RIPE &&
+            it.detectorClass in setOf("field-cell-first-mature","field-cell-mature") }
+        val patterns=objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==FieldState.RIPE }
+        val grid=if(Navigation.farmAnchors(objects)) patterns.map { it.bounds }.filter { a ->
+            // The source itself is independently detected by the trained model; a pair
+            // of similarly sized nearby ripe plots plus two captures supports the destination.
+            patterns.any { p -> val b=p.bounds
+                !sameObject(a,b) && a.width.toDouble()/b.width in .72..1.38 &&
+                    a.height.toDouble()/b.height in .72..1.38 &&
+                    kotlin.math.abs(cx(a)-cx(b))<=a.width*3.0 &&
+                    kotlin.math.abs(cy(a)-cy(b))<=a.height*2.0 &&
+                    (kotlin.math.abs(cx(a)-cx(b))>=a.width*.45 || kotlin.math.abs(cy(a)-cy(b))>=a.height*.45)
+            }
+        } else emptyList()
+        val candidates=model+patterns.filter { p -> model.none { sameObject(p.bounds,it.bounds) } &&
+            grid.any { sameObject(it,p.bounds) } }
+        val plans=candidates.mapNotNull { o ->
+            val target=box(o.bounds,w,h)?.takeIf(::tile) ?: return@mapNotNull null
+            if(!PickerGate.geometryValid(source,target) || negative(objects,o.bounds) ||
+                Navigation.intersectsStructure(objects,o.bounds) ||
+                objects.any { it.fieldState in setOf(FieldState.EMPTY,FieldState.PLANTED) &&
+                    (rf(it) || it.evidence==ObjectEvidence.FIELD_PATTERN) && sameObject(it.bounds,o.bounds) })return@mapNotNull null
+            // Restrict the drag to nearby tiles, never arbitrary screen positions.
+            val dx=kotlin.math.abs(source.x-target.x);val dy=kotlin.math.abs(source.y-target.y)
+            if(dx>220 || dy>260 || dx+dy>310)return@mapNotNull null
+            AgentPlan(FarmGoal.HARVEST,"DRAG",source,target,"","visible sickle","crop harvested","selected field")
+                .takeIf { p -> p.targetLimits() && (previous==null || previous.agrees(p)) }
+        }.sortedBy { p -> kotlin.math.abs(source.x-p.destination!!.x)+kotlin.math.abs(source.y-p.destination!!.y) }
+        if(plans.isEmpty())reject("OPEN_SICKLE_NO_SAFE_RIPE_TARGET")
+        return plans.take(12)
+    }
+    /** Continue an already open seed picker, but only with a recognized individual
+     * empty plot, matched positive stock, and a distinct seed icon. */
+    fun resumePlant(objects:List<SceneObject>,w:Int,h:Int,stock:Map<String,Int>,crops:Set<String>,
+                    previous:AgentPlan?=null):List<AgentPlan> {
+        if(GoldPurchase.flagged(objects) || GoldPurchase.semantic(objects,"offer:").isNotEmpty() ||
+            Navigation.nonFieldModal(objects) || Navigation.harvestPicker(objects))return emptyList()
+        val picker=control(objects,"field-tool-seed").singleOrNull() ?: return emptyList()
+        val targets=objects.filter { rf(it) && it.fieldState==FieldState.EMPTY &&
+            it.detectorClass in setOf("field-cell-first-empty","field-cell-empty") && it.confidence>=.85 }
+        val icons=objects.filter { rf(it) && it.id in crops && (stock[it.id] ?: 0)>0 &&
+            it.detectorClass?.startsWith("crop-")==false && contains(picker.bounds,it.bounds) }
+        return targets.flatMap { o ->
+            val target=box(o.bounds,w,h)?.takeIf(::tile) ?: return@flatMap emptyList()
+            if(negative(objects,o.bounds) || Navigation.intersectsStructure(objects,o.bounds) ||
+                objects.any { it.fieldState in setOf(FieldState.RIPE,FieldState.PLANTED) &&
+                    (rf(it) || it.evidence==ObjectEvidence.FIELD_PATTERN) && sameObject(it.bounds,o.bounds) })return@flatMap emptyList()
+            icons.mapNotNull { icon ->
+                val source=box(icon.bounds,w,h) ?: return@mapNotNull null
+                if(negative(objects,icon.bounds) || !PickerGate.geometryValid(source,target))return@mapNotNull null
+                val dx=kotlin.math.abs(source.x-target.x);val dy=kotlin.math.abs(source.y-target.y)
+                if(dx>220 || dy>260 || dx+dy>310)return@mapNotNull null
+                AgentPlan(FarmGoal.PLANT,"DRAG",source,target,icon.id!!,"visible seed","field planted","selected field")
+                    .takeIf { it.targetLimits() && (previous==null || previous.agrees(it)) }
+            }
+        }.sortedByDescending { stock[it.item] ?: 0 }.take(12)
+    }
     /** Stock value is taken only from the visible picker, never an old manual count. */
     fun followup(tap:AgentPlan,objects:List<SceneObject>,w:Int,h:Int,stock:Map<String,Int>,
                  crops:Set<String>,sourceDiff:(AgentBox)->Double):AgentPlan? {
         val target=tap.box ?: return null
-        if(GoldPurchase.flagged(objects))return null
+        if(GoldPurchase.flagged(objects) || GoldPurchase.semantic(objects,"offer:").isNotEmpty() || Navigation.nonFieldModal(objects))return null
         val planting=tap.goal==FarmGoal.PLANT
         val selected=control(objects,if(planting) "field-cell-first-empty" else "field-cell-first-mature")
         val matched=selected.filter { box(it.bounds,w,h)?.agrees(target)==true }
-        if(matched.size!=1 || negative(objects,matched.single().bounds))return null
+        if(matched.size>1 || (matched.size==1 && negative(objects,matched.single().bounds)))return null
+        if(matched.isEmpty() && (planting || !ripeAt(target,objects,w,h)))return null
+        if(!planting && Navigation.harvestBlocked(objects))return null
         val pickers=control(objects,if(planting) "field-tool-seed" else "field-tool-foice")
         if(pickers.size>1 || (planting && pickers.size!=1))return null
         if(objects.any { rf(it) && it.detectorClass=="close-button" })return null
         val picker=pickers.singleOrNull()
         val icons=if(planting) objects.filter { rf(it) && it.id in crops && it.detectorClass?.startsWith("crop-")==false &&
             (stock[it.id] ?: 0)>0 && contains(picker!!.bounds,it.bounds) }
-            else control(objects,"harvest-tool").filter { picker==null || contains(picker.bounds,it.bounds) }.takeIf { it.size==1 }.orEmpty()
+            else sickles(objects,w,h)
         for(icon in icons.sortedWith(compareByDescending<SceneObject> { if(planting) stock[it.id] ?: 0 else 0 }.thenBy {it.bounds.x})) {
             val source=box(icon.bounds,w,h) ?: continue
             if(negative(objects,icon.bounds) || !PickerGate.valid(source,target,sourceDiff(source)))continue
@@ -94,13 +181,14 @@ internal object BuiltInReflex {
         }
         return null
     }
-    fun verified(plan:AgentPlan,objects:List<SceneObject>,w:Int,h:Int,diff:Double):Boolean {
+    fun verified(plan:AgentPlan,objects:List<SceneObject>,w:Int,h:Int,diff:Double,allowPatternOnly:Boolean=false):Boolean {
         val target=plan.destination ?: return false
         if(!diff.isFinite() || diff<8.0)return false
         val planting=plan.goal==FarmGoal.PLANT
         val wanted=if(planting) FieldState.PLANTED else FieldState.EMPTY
         // Positive post-state, not simply disappearance of a detector box.
-        if(objects.any { rf(it) && it.detectorClass in setOf("field-tool-seed","field-tool-foice","harvest-tool","close-button") })return false
+        if(GoldPurchase.flagged(objects) || GoldPurchase.semantic(objects,"offer:").isNotEmpty() || Navigation.nonFieldModal(objects))return false
+        if(planting && Navigation.fieldPicker(objects) || !planting && Navigation.harvestBlocked(objects))return false
         val pattern=objects.filter { it.evidence==ObjectEvidence.FIELD_PATTERN && it.fieldState==wanted &&
             box(it.bounds,w,h)?.agrees(target)==true }
         val targetRegion=learningRegion(target,w,h) ?: return false
@@ -110,8 +198,10 @@ internal object BuiltInReflex {
         return if(planting) objects.none { rf(it) && it.fieldState==FieldState.EMPTY &&
             it.detectorClass!="empty-field" && sameObject(it.bounds,p) } &&
             objects.any { rf(it) && it.id==plan.item && it.detectorClass?.startsWith("crop-")==true && contains(it.bounds,p) } && pattern.size==1
+        else if(objects.any { rf(it) && it.fieldState==FieldState.RIPE && sameObject(it.bounds,p) }) false
         else objects.any { rf(it) && it.fieldState==FieldState.EMPTY &&
-            (if(it.detectorClass=="empty-field") pattern.size==1 && contains(it.bounds,p) else sameObject(it.bounds,p) && (pattern.size==1 || it.confidence>=.90)) }
+            (if(it.detectorClass=="empty-field") pattern.size==1 && contains(it.bounds,p) else sameObject(it.bounds,p) && (pattern.size==1 || it.confidence>=.90)) } ||
+            (allowPatternOnly && pattern.size==1 && (Navigation.farmAnchors(objects) || Navigation.harvestPicker(objects)))
 
     }
 }

@@ -45,6 +45,18 @@ class BuiltInReflexTest {
         assertFalse(BuiltInReflex.verified(drag,emptyList(),w,h,20.0))
         assertFalse(BuiltInReflex.verified(drag,planted+picker,w,h,20.0))
     }
+    @Test fun alreadyOpenSeedPickerRequiresPositiveStockAndExactEmptyTile() {
+        val active=listOf(o("field-cell-first-empty",tile,ObjectKind.FIELD,state=FieldState.EMPTY),
+            o("field-tool-seed",Region(250,320,180,140)),
+            o("wheat",Region(300,370,60,60),ObjectKind.CROP,"wheat"))
+        assertTrue(BuiltInReflex.resumePlant(active,w,h,emptyMap(),crops).isEmpty())
+        assertTrue(BuiltInReflex.resumePlant(active,w,h,mapOf("wheat" to 0),crops).isEmpty())
+        val plan=BuiltInReflex.resumePlant(active,w,h,mapOf("wheat" to 5),crops).single()
+        assertEquals("DRAG",plan.gesture)
+        assertEquals("wheat",plan.item)
+        assertTrue(TaskPolicy.permits(FarmTask.PLANT,plan,"crop",false))
+        assertTrue(BuiltInReflex.resumePlant(active.drop(1),w,h,mapOf("wheat" to 5),crops).isEmpty())
+    }
     @Test fun stockContextAndTwoFramesAndNoAmbiguousNumbers() {
         val count=OcrCandidate("12",Region(160,315,25,15),0f,0f)
         val hud=OcrCandidate("999",Region(900,20,30,15),0f,0f)

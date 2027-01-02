@@ -48,6 +48,44 @@ class AutonomousRecoveryTest {
         assertTrue(Navigation.verified(nav,listOf(c),w,h,20.0))
         assertEquals("close view",Navigation.propose(listOf(c),w,h,true).single().evidence)
     }
+    @Test fun build55OpenSickleResumesWithoutStockOrNewTap() {
+        // Recorded capture-pixel boxes; viewport inferred for regression only.
+        val w=2688;val h=1216
+        val source=rf("field-tool-foice",Region(826,353,194,193),.86)
+        val scene=listOf(rf("rss",Region(421,893,248,248),.93),
+            rf("orderboard",Region(1387,630,132,167),.88),source,
+            ripe.copy(bounds=Region(737,422,159,105)),ripe.copy(bounds=Region(984,430,155,93)),
+            ripe.copy(bounds=Region(1109,488,140,80)))
+        assertTrue(Navigation.harvestPicker(scene))
+        assertFalse(Navigation.harvestBlocked(scene))
+        assertFalse(Navigation.nonFieldModal(scene))
+        assertTrue(Navigation.propose(scene,w,h,false).isEmpty())
+        assertNull(BuiltInReflex.open(FarmTask.HARVEST,scene,w,h,emptySet()))
+        val plan=BuiltInReflex.resumeHarvest(scene,w,h).first()
+        assertEquals("DRAG",plan.gesture)
+        assertEquals(BuiltInReflex.box(source.bounds,w,h),plan.box)
+        assertEquals(BuiltInReflex.box(Region(1109,488,140,80),w,h),plan.destination)
+        assertTrue(TaskPolicy.permits(FarmTask.HARVEST,plan,null,true))
+        assertFalse(TaskPolicy.permits(FarmTask.HARVEST,plan,null,false))
+        assertTrue(BuiltInReflex.resumeHarvest(scene,w,h,plan).isNotEmpty())
+        assertTrue(BuiltInReflex.resumeHarvest(scene.filter { it.fieldState!=FieldState.RIPE },w,h).isEmpty())
+        val blocked=SceneObject(ObjectKind.DETECTED_UNKNOWN,"ui:blocked","blocked",tile,0f,0f,.8,ObjectEvidence.CATALOG_LABEL)
+        assertTrue(BuiltInReflex.resumeHarvest(scene+blocked,w,h).isEmpty())
+        assertTrue(BuiltInReflex.resumeHarvest(scene+source.copy(bounds=Region(1300,300,160,160)),w,h).isEmpty())
+        val target=ripe.copy(bounds=Region(1109,488,140,80),fieldState=FieldState.EMPTY)
+        val after=scene.filter { it.fieldState!=FieldState.RIPE }+target
+        assertFalse(BuiltInReflex.verified(plan,after,w,h,12.0))
+        assertTrue(BuiltInReflex.verified(plan,after,w,h,12.0,true))
+        assertFalse(BuiltInReflex.verified(plan,after,w,h,1.0,true))
+        assertFalse(BuiltInReflex.verified(plan,after+blocked,w,h,12.0,true))
+    }
+    @Test fun navigationSpecificContextCanConfirmWithoutCloseIcon() {
+        val nav=Navigation.propose(farm,w,h,false).single()
+        val label=SceneObject(ObjectKind.DETECTED_UNKNOWN,"ui:context:truck","truck",tile,0f,0f,.8,ObjectEvidence.CATALOG_LABEL)
+        assertTrue(Navigation.verified(nav,listOf(label),w,h,20.0))
+        assertFalse(Navigation.verified(nav,listOf(label.copy(id="ui:context:shop")),w,h,20.0))
+        assertFalse(Navigation.verified(nav,listOf(label),w,h,1.0))
+    }
     @Test fun relativeMemoryRemapsAndRejectsOffscreen() {
         val old=AgentBox(400,400,500,500);val source=AgentBox(200,300,260,360)
         assertEquals(AgentBox(300,400,360,460),relativeBox(source,old,AgentBox(500,500,600,600)))

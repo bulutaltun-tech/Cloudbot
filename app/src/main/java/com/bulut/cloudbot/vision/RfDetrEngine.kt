@@ -37,12 +37,13 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
     private val prefs=context.getSharedPreferences("rfdetr_local",Context.MODE_PRIVATE)
     @Volatile private var session:OrtSession?=null
     @Volatile private var lastFinished=0L
+    @Volatile private var nextDetailTile=0
     private var labels:List<String> = emptyList()
     private var verified=false
     val installed get()=bundled
     val enabled get()=installed && prefs.getBoolean("enabled",true)
     val status get()=if(enabled) "Etkin • 712 sınıf • CPU" else if(installed) "Model hazır • kapalı" else "Model bulunamadı"
-    val timeoutMs get()=if(session==null) 8500L else 6500L
+    val timeoutMs get()=if(session==null) 6500L else 3200L
     fun enable(value:Boolean) { prefs.edit().putBoolean("enabled",value).apply();if(!value)release() }
     private fun resourcesSafe():Boolean {
         val am=context.getSystemService(ActivityManager::class.java) ?: return false
@@ -109,7 +110,9 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
         // Direct image + overlapping local views. Snapshot while capture ownership is valid.
         val views=try {
             val full=Region(0,0,geometry.imageWidth,geometry.imageHeight)
-            val regions=listOf(full)+RfTileViews.regions(full.width,full.height)
+            val tiles=RfTileViews.regions(full.width,full.height)
+            val chosen=tiles.getOrNull(nextDetailTile.coerceIn(0,3))
+            val regions=listOfNotNull(full,chosen)
             regions.map { region ->
                 val crop=Bitmap.createBitmap(frame.bitmap,region.x,region.y,region.width,region.height)
                 try {
@@ -148,25 +151,28 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
                     val fieldNames=setOf("field-cell-empty","field-cell-mature","field-cell-first-empty","field-cell-first-mature")
                     val toolNames=setOf("field-tool-foice","field-tool-seed","harvest-tool")
                     val found=full.filter { it.score>=.80f }.map { labels[it.classId] }.toSet()
-                    val needsDetail=found.none { it in fieldNames } ||
-                        (found.any { it in setOf("field-cell-first-empty","field-cell-first-mature","field-tool-foice") } &&
-                            ("harvest-tool" !in found && "field-tool-seed" !in found) )
+                    // At most one local inference per frame. Revisit a useful same-frame
+                    // location for confirmation; rotate after misses instead of five passes.
+                    val needsDetail=RfTileViews.needsDetail(found)
                     val extra=mutableListOf<RfDetection>()
                     var scanned=1
-                    if(needsDetail) for(view in views.drop(1)) {
-                        if(!enabled || releaseQueued.get() || !resourcesSafe())break
-                        if(SystemClock.elapsedRealtime()-start>timeoutMs-1200L)break
-                        val detail=infer(view)
+                    if(needsDetail && views.size==2 && enabled && !releaseQueued.get() && resourcesSafe() &&
+                        SystemClock.elapsedRealtime()-start<timeoutMs-800L) {
+                        val detail=infer(views[1])
                         val seedVisible="field-tool-seed" in found || detail.any { labels[it.classId]=="field-tool-seed" && it.score>=.80f }
                         extra.addAll(detail.filter { d ->
                             val name=labels[d.classId]
                             d.score>=.80f && (name in fieldNames || name in toolNames ||
                                 name=="empty-field" || name.startsWith("crop-") ||
-                                (seedVisible && lexicon.resolve(name)?.kind==ObjectKind.CROP))
-                        });scanned++
+                                (seedVisible && lexicon.resolve(name)?.kind==ObjectKind.CROP) ||
+                                (d.score>=.90f && (lexicon.resolve(name)!=null || name in setOf("close-button","rss-empty-crate",
+                                    "rss-filled-crate","rss-sold-crate","milk-collector","bacon-collector","wool-collector","pig-ready"))))
+                        })
+                        scanned++
+                        nextDetailTile=RfTileViews.nextTile(nextDetailTile,extra.any { labels[it.classId] in fieldNames || labels[it.classId] in toolNames })
                     }
                     val detections=RfTileViews.merge(full+extra)
-                    journal.recordAgent("RF_DETR_DETAIL","views=$scanned full=${full.size} local=${extra.size} retained=${detections.size}")
+                    journal.recordAgent("RF_DETR_DETAIL","views=$scanned nextTile=$nextDetailTile full=${full.size} local=${extra.size} retained=${detections.size}")
                     val mapped=detections.mapNotNull { d ->
                         val name=labels[d.classId]
                         val semantic=RfSceneMapping.resolve(name,lexicon)
@@ -177,7 +183,7 @@ class RfDetrEngine(private val context:Context,private val journal:ErrorJournal)
                     journal.recordAgent("RF_DETR","backend=CPU ms=${SystemClock.elapsedRealtime()-start} candidates=${detections.size} catalog=${mapped.count { it.id?.startsWith("visual:")==false && it.id?.startsWith("rfdetr:")==false }} structural=${mapped.count { it.id?.startsWith("visual:")==true }} unmapped=${mapped.count { it.id?.startsWith("rfdetr:")==true }}")
                     mapped.take(16).chunked(4).forEach { group ->
                         journal.recordAgent("RF_DETR_OBJECTS",group.joinToString(" | ") { o ->
-                            "${o.detectorClassId}/raw${(o.detectorClassId ?: -1)+1}:${o.detectorClass}->${o.id}:${o.fieldState ?: "-"}:${(o.confidence*100).toInt()}% @${o.bounds.x},${o.bounds.y},${o.bounds.width},${o.bounds.height}"
+                            "${o.detectorClassId}/raw${(o.detectorClassId ?: -1)+1}:${o.detectorClass}->${o.id}:${o.fieldState ?: "-"}:${(o.confidence*100).toInt()}% @capturePixels:${o.bounds.x},${o.bounds.y},${o.bounds.width},${o.bounds.height}"
                         })
                     }
                     if(!resourcesSafe()) {closeSession();emptyList()} else mapped

@@ -9,7 +9,7 @@ internal class VisualSelector {
     private val lastRun=mutableMapOf<FarmTask,Long>()
     private var idleScans=0
     private fun same(a:AgentPlan,b:AgentPlan):Boolean =
-        a.goal==b.goal && (a.item==b.item || a.item.isEmpty() || b.item.isEmpty()) &&
+        a.goal==b.goal && (a.goal !in setOf(FarmGoal.HARVEST,FarmGoal.PLANT) || a.gesture==b.gesture) && (a.item==b.item || a.item.isEmpty() || b.item.isEmpty()) &&
             (a.destination ?: a.box)?.let { x -> (b.destination ?: b.box)?.let { y -> x.agrees(y) || y.agrees(x) } }==true
     fun reset(){history.clear();lastRun.clear();idleScans=0}
     fun choose(options:List<Opportunity>,now:Long):Opportunity? {
@@ -39,10 +39,10 @@ internal class VisualSelector {
         lastRun[task]=now;idleScans=0
         if(history.size>256) { val removable=history.indexOfFirst { !it.uncertain };if(removable>=0)history.removeAt(removable) }
     }
-    fun waitMs(sceneChanged:Boolean=false):Long {
+    fun waitMs(sceneChanged:Boolean=false,openPicker:Boolean=false):Long {
         if(sceneChanged) idleScans=0
         idleScans=idleScans.coerceAtMost(5)+1
-        return (1_500L * (1L shl (idleScans-1))).coerceAtMost(10_000L)
+        return (1_500L * (1L shl (idleScans-1))).coerceAtMost(if(openPicker) 2500L else 10_000L)
     }
     fun active(){idleScans=0}
 }

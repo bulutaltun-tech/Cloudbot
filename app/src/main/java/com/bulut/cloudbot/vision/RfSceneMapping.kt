@@ -7,7 +7,7 @@ internal object RfSceneMapping {
         "field-cell-first-empty" to FieldState.EMPTY,"field-cell-mature" to FieldState.RIPE,
         "field-cell-first-mature" to FieldState.RIPE)
     private val controls=setOf("barn","silo","rss","house","truck","orderboard","chicken-coop","valley-sign",
-        "friends-button","field-tool-seed","field-tool-foice","harvest-tool","close-button")
+        "friends-button","village-sign","derby","field-tool-seed","field-tool-foice","harvest-tool","close-button")
     fun resolve(name:String,lexicon:SceneLexicon):RfSemantic {
         fields[name]?.let { return RfSemantic(SceneLabel(ObjectKind.FIELD,"visual:"+name,name),it) }
         if(name in controls || name.startsWith("rss-") || name.endsWith("-button"))
